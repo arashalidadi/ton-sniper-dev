@@ -22,3 +22,10 @@ console.log(`فعالیت    : ${(s.uptimeSec / 3600).toFixed(1)} ساعت`);
 console.log(`گوش‌دادن  : WS زنده ${s.wsAlive}/${s.wsTarget} | پیام‌های دریافتی=${s.wsMsgCount} | آخرین پیام=${s.lastWsMsgAt ? Math.round((Date.now() - s.lastWsMsgAt) / 1000) + 's پیش' : '—'}`);
 console.log(`استخرها   : ${s.pools} | BOC آماده=${s.poolItems}`);
 console.log(`انفجار    : ${s.burst} | رویدادها=${s.events}`);
+// وضعیت برداشت توکن/NFT (نسخهٔ ۳.۱ به بعد)
+if (s.withdraw && (s.withdraw.activeCount || 0) > 0) {
+  console.log('برداشت توکن : ' + s.withdraw.activeCount + ' مأموریت فعال');
+  for (const j of (s.withdraw.jobs || [])) {
+    console.log(`   • ${j.asset} از ${j.walletId}/${j.version} — ${j.state} (تلاش ${j.attempts}, ok=${j.firedOk}/429=${j.firedRl}/err=${j.firedErr})`);
+  }
+}

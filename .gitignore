@@ -1,5 +1,6 @@
 node_modules/
 logs/
+runtime/
 *.pid
 seeds-export-*.json
 secrets*.json

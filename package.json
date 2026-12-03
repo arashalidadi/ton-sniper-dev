@@ -1,6 +1,6 @@
 {
   "name": "ton-sniper",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "TON zero-balance sniping withdrawal bot - listens on mempool, fires pre-built BOC burst instantly",
   "main": "src/watchtower.js",
   "scripts": {

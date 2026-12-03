@@ -1,33 +1,84 @@
 /**
- * tools/panel.js — پنل وضعیت سبک (پاسخ به پرسش «پنل ساده»)
+ * tools/panel.js — پنل کنترل و وضعیت ton-sniper (نسخهٔ ۲)
  *
- * طراحی صفر-اثر:
- *  • کاملاً جدا از فرایند شلیک/گوش‌دادن است — یک پروسهٔ مستقل که فقط «فایل می‌خواند».
- *  • منبع داده: logs/status.json (ضربانِ خودِ برنامه؛ هر ۲ ثانیه با rename اتمی نوشته می‌شود)
- *    و انتهای logs/watchtower-<net>.jsonl (تاخوانی ۲۵۶KB آخر).
- *  • هیچ اتصالی به برنامه ندارد، هیچ درخواستی از شبکهٔ TON نمی‌زند؛ اگر برنامه هم
- *    نباشد، پنل همان را صادقانه نشان می‌دهد («ضربان کهنه/برنامه اجرا نیست»).
- *  ⇒ حتی اگر پنل زیر فشار باشد یا crash کند، گوش‌دادن و شلیک ۱ms هم عوض نمی‌شود.
+ * چیدمان صفر-اثر (پاسخ به «هیچ چیز نباید روی کار اصلی تاخیر/خلل بگذارد»):
+ *  • پنل یک پروسهٔ کاملاً جدا است؛ با برنامه فقط از طریق «فایل» حرف می‌زند:
+ *      - می‌خواند:  logs/status.json (ضربان برنامه) + tail لاگ + runtime/withdraw-jobs.json
+ *      - می‌نویسد: runtime/cmd/*.json  (فرمان برداشت توکن/NFT و لغو مأموریت)
+ *  • پرس‌وجوی موجودی (TON/جتون/NFT) خودِ پنل انجام می‌دهد، نه برنامهٔ اصلی؛
+ *    و در لحظهٔ انفجارِ فعال، پولینگ موجودی خودکار مکث می‌کند تا حتی یک بایت
+ *    از سقف کلیدها برای شلیک اصلی نگه داشته شود.
+ *  • اگر پنل crash کند یا کند شود، گوش‌دادن و شلیک حتی ۱ms هم عوض نمی‌شود.
  *
- * اجرا:
- *   npm run panel            # روی PANEL.host:PANEL.port از config (پیش‌فرض 127.0.0.1:8787)
- *   # مشاهده از راه دور: SSH tunnel —
- *   ssh -L 8787:127.0.0.1:8787 duna@SERVER   و بعد http://127.0.0.1:8787
- * (پنل عمداً فقط روی localhost گوش می‌دهد تا از اینترنت پیدا نباشد.)
+ * امنیت: PANEL.token در config — پنل روی 0.0.0.0 گوش می‌دهد و بدون توکن باز نمی‌شود:
+ *   http://IP:PORT/?token=XXXXX  (کوکی ست می‌شود؛ بعداً همان URL ساده کافی است)
+ *
+ * برداشت توکن/NFT (دستی، تصمیم کاربر):
+ *   در جدول «ولت‌ها و موجودی‌ها» هر آدرس: موجودی TON + جتون‌ها + NFTها؛ دکمهٔ برداشت
+ *   کنار هرکدام. برداشت = نوشتن فرمان => برنامهٔ اصلی 10 BOC برداشت از پیش‌ساخته می‌سازد
+ *   (مقصد × کامنت انسانی، sendMode 162) و لحظهٔ واریز TON بعدی، موازی با شلیک اصلی
+ *   شلیک می‌کند؛ با موفقیت خودکار خاموش می‌شود. شلیک اصلی TON هرگز خاموش نمی‌شود.
  */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const axios = require('axios');
+const https = require('https');
 
 const cfg = require('../config');
-const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '127.0.0.1', port: 8787 };
+const { deriveAddresses } = require('../src/lib/boc');
+
+const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '0.0.0.0', port: 8899, token: '' };
 const LOGDIR = path.join(__dirname, '..', 'logs');
+const RUNTIME = path.join(__dirname, '..', 'runtime');
+const CMDDIR = path.join(RUNTIME, 'cmd');
 const STATUS = path.join(LOGDIR, 'status.json');
+const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
+
+const BAL = {
+  refreshSec: (PANEL.balanceRefreshSec || 15),
+  slices: Math.max(1, PANEL.balanceSlices || 3),
+  keys: (PANEL.balanceKeys || []), // شناسه‌های کلید TONAPI برای پنل (خالی = همه)
+};
+
+const NET = cfg.NETWORK;
+const TONAPI_REST = (cfg.ENDPOINTS && cfg.ENDPOINTS[NET] && cfg.ENDPOINTS[NET].tonapiRest) || cfg.endpoints.tonapiRest;
+const REST_KEYS = (cfg.TONAPI_KEYS || [])
+  .filter((k) => !BAL.keys.length || BAL.keys.includes(String(k.id).toUpperCase()))
+  .map((k) => k.key);
+let restIdx = 0;
+const restAgent = new https.Agent({ keepAlive: true, maxSockets: 8 });
 
 const INTERESTING = new Set([
   'deposit', 'withdrawn', 'refire', 'burst-summary', 'burst-abort',
   'ws-dead-warning', 'pool-error', 'no-withdrawal', 'ready', 'pools-ready',
+  'withdraw-arm', 'withdraw-armed', 'withdraw-fire', 'withdraw-done', 'withdraw-cancelled',
+  'withdraw-failed', 'withdraw-build-error', 'withdraw-retry-armed',
 ]);
+
+// ---------- آدرس‌های ولت‌ها (محاسبهٔ محلی — بدون هیچ تماس شبکه‌ای) ----------
+const walletsView = []; // [{id, words, listen, fire, versions: {v3R2: {friendly, raw}}}]
+(async () => {
+  for (const w of cfg.WALLETS) {
+    try {
+      const d = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
+      const versions = {};
+      for (const v of w.listen) if (d.addresses[v]) versions[v] = d.addresses[v];
+      walletsView.push({ id: w.id, words: w.words, listen: w.listen, fire: w.fire, versions });
+    } catch (e) {
+      walletsView.push({ id: w.id, words: w.words, listen: w.listen, fire: w.fire, versions: {}, error: String(e.message || e).slice(0, 80) });
+    }
+  }
+  console.log(`پنل: ${walletsView.length} ولت شناخته شد — پولینگ موجودی هر ${BAL.refreshSec}s در ${BAL.slices} نوبت`);
+  balances.version = 0; // شروع پولینگ
+  await pollTick();
+})();
+
+// ---------- پولینگ موجودی (با مکث در لحظهٔ انفجار) ----------
+const balances = { version: 0, ts: 0, byAddr: {} }; // byAddr[friendly] = {ton, jettons:[], nfts:[], at}
+let pollCursor = 0;
+let polling = false;
 
 function readStatus() {
   try {
@@ -38,6 +89,103 @@ function readStatus() {
   } catch (e) { return null; }
 }
 
+function burstActive(status) {
+  return !!(status && status.fresh && status.burstsActive > 0);
+}
+
+async function tonapiGet(pathname, allowNotFound) {
+  let lastErr = null;
+  for (let t = 0; t < Math.max(1, REST_KEYS.length); t++) {
+    const key = REST_KEYS[restIdx % Math.max(1, REST_KEYS.length)];
+    restIdx++;
+    try {
+      const r = await axios.get(TONAPI_REST + pathname, {
+        headers: key ? { authorization: 'Bearer ' + key } : {},
+        httpsAgent: restAgent, timeout: 9000, validateStatus: () => true,
+      });
+      if (r.status === 404 && allowNotFound) return { notFound: true };
+      if (r.status === 404) return null;
+      if (r.status === 429 || r.status === 403 || r.status >= 300) { lastErr = new Error('tonapi ' + r.status); continue; }
+      return r.data;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('tonapi unreachable');
+}
+
+async function pollAddr(view, v, entry) {
+  const addr = view.versions[v];
+  const rec = balances.byAddr[addr.friendly] || (balances.byAddr[addr.friendly] = { at: 0, ton: null, jettons: [], nfts: [], err: null });
+  try {
+    const raw = addr.raw.replace(':', '%3A');
+    const info = await tonapiGet('/accounts/' + raw);
+    rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
+    try {
+      const jt = await tonapiGet('/accounts/' + raw + '/jettons');
+      rec.jettons = (jt && jt.jettons || []).map((x) => ({
+        balance: Number(x.balance || 0),
+        symbol: x.jetton && (x.jetton.symbol || x.jetton.name) || '?',
+        decimals: Number(x.jetton && x.jetton.decimals) || 0,
+        master: x.jetton && x.jetton.address || null,
+        wallet: x.wallet_address && x.wallet_address.address || null,
+        name: x.jetton && x.jetton.name || null,
+        image: x.jetton && x.jetton.image || null,
+      })).filter((x) => x.balance > 0);
+    } catch (e) { rec.jettons = rec.jettons || []; }
+    try {
+      const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false');
+      rec.nfts = (nf && nf.nft_items || []).map((x) => ({
+        address: x.address,
+        name: (x.metadata && (x.metadata.name || x.metadata['name'])) || 'NFT',
+        image: x.metadata && x.metadata.image || null,
+        collection: x.collection && x.collection.name || null,
+      }));
+    } catch (e) { rec.nfts = rec.nfts || []; }
+    rec.at = Date.now();
+    rec.err = null;
+  } catch (e) {
+    rec.err = String(e.message || e).slice(0, 80);
+    rec.at = Date.now();
+  }
+}
+
+async function pollTick() {
+  if (polling) return;
+  polling = true;
+  try {
+    const st = readStatus();
+    if (!burstActive(st)) {
+      // فقط یک نوبت از کل آدرس‌ها را هر بار تازه می‌کنیم (سربار کم؛ مکث در انفجار)
+      const todo = [];
+      for (const view of walletsView) {
+        for (const v of Object.keys(view.versions)) {
+          const addr = view.versions[v];
+          if (!balances.byAddr[addr.friendly] || Date.now() - (balances.byAddr[addr.friendly].at || 0) > BAL.refreshSec * 1000) {
+            todo.push([view, v]);
+          }
+        }
+      }
+      const slice = todo.slice(0, Math.max(1, Math.ceil(todo.length / BAL.slices)));
+      await Promise.all(slice.map(([view, v]) => pollAddr(view, v)));
+    }
+  } catch (e) { /* حلقهٔ بعدی */ }
+  balances.ts = Date.now();
+  polling = false;
+}
+setInterval(() => { pollTick().catch(() => {}); }, Math.max(5, Math.round(BAL.refreshSec / BAL.slices)) * 1000).unref();
+
+// ---------- وضعیت برداشت‌ها ----------
+function readWJobs() {
+  try { return JSON.parse(fs.readFileSync(WJOBS, 'utf8')); } catch (e) { return { active: [], history: [] }; }
+}
+
+function writeCmd(cmd) {
+  fs.mkdirSync(CMDDIR, { recursive: true });
+  const f = path.join(CMDDIR, `w-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
+  fs.writeFileSync(f, JSON.stringify(cmd));
+  return f;
+}
+
+// ---------- لاگ ----------
 function tailFromFile(file, bytes, max) {
   try {
     if (!fs.existsSync(file)) return [];
@@ -47,7 +195,7 @@ function tailFromFile(file, bytes, max) {
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, size - len);
     fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n').filter(Boolean).slice(1); // اولین خط ممکن است نیمه باشد
+    const lines = buf.toString('utf8').split('\n').filter(Boolean).slice(1);
     const out = [];
     for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
       let r = null;
@@ -58,14 +206,9 @@ function tailFromFile(file, bytes, max) {
   } catch (e) { return []; }
 }
 
-function pickNet(status) {
-  const net = status && status.net ? status.net : (cfg.NETWORK || 'testnet');
-  return net;
-}
-
 function apiPayload() {
   const status = readStatus();
-  const net = pickNet(status);
+  const net = status && status.net ? status.net : (cfg.NETWORK || 'testnet');
   const events = tailFromFile(path.join(LOGDIR, `watchtower-${net}.jsonl`));
   const sums = events.filter((e) => e.type === 'burst-summary');
   const agg = {
@@ -76,97 +219,198 @@ function apiPayload() {
     wins: events.filter((e) => e.type === 'withdrawn').length,
     refires: events.filter((e) => e.type === 'refire').length,
   };
-  return { ts: Date.now(), status, net, events, agg };
+  return {
+    ts: Date.now(), status, net, events, agg,
+    wallets: walletsView, balances, balancePaused: burstActive(status),
+    withdraw: readWJobs(), mode: cfg.MODE, panelVersion: '2.0',
+  };
 }
 
+// ---------- رندر رویداد ----------
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-
-function fmtEvent(e) {
+function fmtEv(e) {
   const t = new Date(e.ts).toLocaleTimeString('en-GB');
+  const f = (x, n = 4) => (x / 1e9).toFixed(n);
   switch (e.type) {
-    case 'deposit': return `${t} — 🎯 واریز ${esc(e.walletId)}/${esc(e.version)} از ${esc(e.source)}${e.detail && e.detail.value ? ' (' + (e.detail.value / 1e9).toFixed(4) + ' TON)' : ''}`;
-    case 'withdrawn': return `${t} — ✅ برداشت شد ${esc(e.walletId)}/${esc(e.version)} — تشخیص→تسویه ${e.latencyMs}ms`;
-    case 'refire': return `${t} — 🔁 شلیک مجدد #${e.refire} ${esc(e.walletId)}/${esc(e.version)} — مانده ${((e.balance || 0) / 1e9).toFixed(4)} TON`;
-    case 'burst-summary': return `${t} — 💥 انفجار ${esc(e.key)}: ${e.fired.TA + e.fired.TC} درخواست (TA=${e.fired.TA} TC=${e.fired.TC}) ok=${e.ok.TA + e.ok.TC} 429=${e.rl.TA + e.rl.TC}${e.aborted ? ' [قطع زودهنگام]' : ''}`;
-    case 'burst-abort': return `${t} — ⚠️ قطع زودهنگام ${esc(e.key)} (seqno کهنه)`;
-    case 'ws-dead-warning': return `${t} — 🔴 هر دو WS مرده — پولینگ پشتیبان فعال`;
-    case 'pool-error': return `${t} — 🟠 خطای استخر ${esc(e.tag)}: ${esc(e.err)}`;
-    case 'no-withdrawal': return `${t} — ❌ برداشت نشد ${esc(e.walletId)}/${esc(e.version)}`;
-    case 'ready': return `${t} — 🚀 آماده — ${e.addresses} آدرس / ${e.wallets} ولت — انفجار ${e.burst.ta}+${e.burst.tc}rps×${e.burst.ms / 1000}s`;
-    case 'pools-ready': return `${t} — 🧊 استخرها آماده (${e.pools} استخر)`;
-    default: return `${t} — ${esc(e.type)}`;
+    case 'deposit': return t + ' | DEPOSIT ' + e.walletId + '/' + e.version + ' via ' + e.source + (e.detail && e.detail.value ? (' ' + f(e.detail.value) + ' TON') : '');
+    case 'withdrawn': return t + ' | WIN ' + e.walletId + '/' + e.version + ' detect->settle ' + e.latencyMs + 'ms';
+    case 'refire': return t + ' | REFIRE#' + e.refire + ' ' + e.walletId + '/' + e.version + ' left ' + f(e.balance || 0) + ' TON';
+    case 'burst-summary': return t + ' | BURST ' + e.key + ' ' + (e.fired.TA + e.fired.TC) + 'req (TA=' + e.fired.TA + ' TC=' + e.fired.TC + ') ok=' + (e.ok.TA + e.ok.TC) + ' 429=' + (e.rl.TA + e.rl.TC) + (e.aborted ? ' ABORTED' : '');
+    case 'burst-abort': return t + ' | ABORT ' + e.key + ' (stale seqno)';
+    case 'ws-dead-warning': return t + ' | WS-DEAD — poll fallback active';
+    case 'pool-error': return t + ' | POOL-ERR ' + e.tag + ': ' + e.err;
+    case 'no-withdrawal': return t + ' | MISS ' + e.walletId + '/' + e.version;
+    case 'ready': return t + ' | READY ' + e.addresses + ' addrs / ' + e.wallets + ' wallets, burst ' + e.burst.ta + '+' + e.burst.tc + 'rps x ' + (e.burst.ms / 1000) + 's';
+    case 'withdraw-arm': return t + ' | WDR-ARM ' + (e.asset || '') + ' on ' + e.walletId + '/' + e.version;
+    case 'withdraw-armed': return t + ' | WDR-READY ' + (e.asset || '') + ' ' + e.walletId + '/' + e.version + ' — ' + e.bocs + ' BOC built';
+    case 'withdraw-fire': return t + ' | WDR-FIRE ' + (e.asset || '') + ' ' + e.walletId + '/' + e.version + ' attempt#' + e.attempts + ' (' + e.trigger + ')';
+    case 'withdraw-done': return t + ' | WDR-DONE ✅ ' + (e.asset || '') + ' ' + e.walletId + '/' + e.version + ' after ' + e.attempts + ' attempt(s)';
+    case 'withdraw-cancelled': return t + ' | WDR-CANCEL ' + (e.asset || '') + ' ' + e.walletId + '/' + e.version;
+    case 'withdraw-failed': return t + ' | WDR-FAILED ' + (e.asset || '') + ' ' + e.walletId + '/' + e.version + ' after ' + e.attempts + ' attempts';
+    case 'withdraw-build-error': return t + ' | WDR-BUILD-ERR ' + (e.err || '');
+    case 'withdraw-retry-armed': return t + ' | WDR-RETRY-ARMED ' + (e.asset || '') + ' attempt#' + e.attempts + ' failed — stays armed';
+    default: return t + ' | ' + e.type;
   }
 }
 
+// ---------- صفحه ----------
 const PAGE = `<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<title>ton-sniper — پنل وضعیت</title>
+<title>ton-sniper — پنل کنترل</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#0e1116; --card:#161b22; --line:#232a33; --txt:#d7dde5; --dim:#8b949e;
-          --green:#3fb950; --red:#f85149; --cyan:#58d6f0; --yellow:#d29922; --blue:#6cb6ff; }
+          --green:#3fb950; --red:#f85149; --cyan:#58d6f0; --yellow:#d29922; --blue:#6cb6ff; --violet:#a371f7; }
   body { background:var(--bg); color:var(--txt); font:14px/1.7 system-ui, Tahoma, sans-serif; margin:0; padding:24px; }
   h1 { font-size:20px; margin:0 0 4px; } .sub { color:var(--dim); font-size:12px; margin-bottom:18px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:18px; }
+  h2 { font-size:16px; margin:26px 0 10px; border-right:3px solid var(--blue); padding-right:10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:8px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
   .card b { display:block; font-size:11px; color:var(--dim); font-weight:600; margin-bottom:6px; }
   .card .v { font-size:20px; font-weight:700; }
-  .ok { color:var(--green);} .bad { color:var(--red);} .warn { color:var(--yellow);} .dim { color:var(--dim);} .cy { color:var(--cyan);} .bl { color:var(--blue);}
+  .ok { color:var(--green);} .bad { color:var(--red);} .warn { color:var(--yellow);} .dim { color:var(--dim);} .cy { color:var(--cyan);} .bl { color:var(--blue);} .vi { color:var(--violet);}
   table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  td { padding:7px 12px; border-top:1px solid var(--line); font-size:13px; direction:rtl; }
+  td { padding:7px 12px; border-top:1px solid var(--line); font-size:13px; direction:rtl; vertical-align:top; }
   tr:first-child td { border-top:none; }
   .mono { font-family:ui-monospace,Consolas,monospace; direction:ltr; text-align:left; }
-  .dead { opacity:.55; }
+  button { background:#21262d; color:var(--txt); border:1px solid #30363d; border-radius:6px; padding:3px 12px; cursor:pointer; font:12px Tahoma, sans-serif; }
+  button.wdr { background:#238636; border-color:#2ea043; color:#fff; }
+  button.wdr:hover { background:#2ea043; }
+  button.cxl { background:#8b3232; border-color:#b34a4a; color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .jrow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0; direction:ltr; }
+  .badge { background:#21262d; border:1px solid #30363d; border-radius:5px; padding:1px 8px; font-size:11px; }
+  .paused { color:var(--yellow); font-size:11px; }
+  .sec { color:var(--dim); font-size:11px; }
 </style></head><body>
-<h1>🎯 ton-sniper — پنل وضعیت</h1>
+<h1>🎯 ton-sniper — پنل کنترل</h1>
 <div class="sub" id="netinfo">…</div>
 <div class="grid">
   <div class="card"><b>ضربان برنامه</b><div class="v" id="hb">—</div><div class="dim" id="hbAge"></div></div>
   <div class="card"><b>گوش‌دادن (WS)</b><div class="v" id="ws">—</div><div class="dim" id="wsMsg"></div></div>
   <div class="card"><b>استخر BOC</b><div class="v" id="pool">—</div><div class="dim" id="poolItems"></div></div>
   <div class="card"><b>انفجار فعال</b><div class="v" id="burst">—</div><div class="dim" id="events"></div></div>
-  <div class="card"><b>انفجارهای اخیر (پنجرهٔ لاگ)</b><div class="v" id="aggN">—</div><div class="dim" id="aggD"></div></div>
-  <div class="card"><b>برداشت‌ها / شلیک مجدد</b><div class="v" id="wr">—</div><div class="dim">در همین پنجرهٔ لاگ</div></div>
+  <div class="card"><b>انفجارهای اخیر</b><div class="v" id="aggN">—</div><div class="dim" id="aggD"></div></div>
+  <div class="card"><b>برداشت TON / شلیک مجدد</b><div class="v" id="wr">—</div><div class="dim">در همین پنجرهٔ لاگ</div></div>
 </div>
+
+<h2>🪙 برداشت توکن / NFT — مأموریت‌های فعال</h2>
+<table id="wjobs"><tbody><tr><td class="dim">—</td></tr></tbody></table>
+<div class="sec">برداشت دستی است: دکمهٔ برداشت در جدول پایین. بعد از فعال‌سازی، برنامه 10 BOC می‌سازد و لحظهٔ واریز TON بعدی موازی با شلیک اصلی، برداشت توکن را هم شلیک می‌کند؛ با موفقیت خودش خاموش می‌شود.</div>
+
+<h2>👛 ولت‌ها و موجودی‌ها</h2>
+<div class="sec" id="balstate">…</div>
+<table id="wallets"><tbody><tr><td class="dim">در حال دریافت موجودی…</td></tr></tbody></table>
+
+<h2>📡 جریان رویدادها</h2>
 <table id="feed"><tbody><tr><td class="dim">در حال خواندن لاگ…</td></tr></tbody></table>
+
 <script>
+var BALREF = ${Math.max(5, BAL.refreshSec)}; var BALSLICE = ${BAL.slices};
+const Q = (id) => document.getElementById(id);
+const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTon = (n, d=4) => (n/1e9).toFixed(d);
+const fmtTok = (n, dec) => { const v = Number(n||0)/Math.pow(10, dec||0); return v.toFixed(Math.min(9, dec||0)).replace(/\\.?0+$/,''); };
 const COLOR = { deposit:'cy', withdrawn:'ok', refire:'warn', 'burst-summary':'bl', 'burst-abort':'warn',
-  'ws-dead-warning':'bad', 'pool-error':'warn', 'no-withdrawal':'bad', ready:'dim', 'pools-ready':'dim' };
+  'ws-dead-warning':'bad', 'pool-error':'warn', 'no-withdrawal':'bad', ready:'dim',
+  'withdraw-arm':'vi','withdraw-armed':'vi','withdraw-fire':'vi','withdraw-done':'ok','withdraw-cancelled':'dim','withdraw-failed':'bad','withdraw-build-error':'bad','withdraw-retry-armed':'warn' };
+
 async function tick() {
   try {
-    const r = await fetch('/api/status'); const d = await r.json();
+    const r = await fetch('/api/status'); if (!r.ok) throw 0; const d = await r.json();
     const s = d.status;
-    document.getElementById('netinfo').textContent =
-      'شبکه: ' + d.net + ' | حالت: ' + (s ? s.mode : '?') + ' | pid: ' + (s ? s.pid : '—') +
+    Q('netinfo').textContent = 'شبکه: ' + d.net + ' | حالت: ' + d.mode + ' | pid: ' + (s ? s.pid : '—') +
       ' | uptime: ' + (s ? (s.uptimeSec/3600).toFixed(1) + ' ساعت' : '—') + ' | نسخه: ' + (s ? s.version : '—');
-    if (!s) {
-      document.getElementById('hb').textContent = 'برنامه اجرا نیست'; document.getElementById('hb').className = 'v bad';
-    } else {
-      const hb = document.getElementById('hb');
+    if (!s) { Q('hb').textContent='برنامه اجرا نیست'; Q('hb').className='v bad'; }
+    else {
+      const hb = Q('hb');
       hb.textContent = s.fresh ? 'زنده ✓' : 'کهنه ⚠'; hb.className = 'v ' + (s.fresh ? 'ok' : 'bad');
-      document.getElementById('hbAge').textContent = 'آخرین ضربان: ' + s.heartbeatAge + ' ثانیه پیش';
-      const ws = document.getElementById('ws');
+      Q('hbAge').textContent = 'آخرین ضربان: ' + s.heartbeatAge + ' ثانیه پیش';
+      const ws = Q('ws');
       ws.textContent = s.wsAlive + ' / ' + s.wsTarget; ws.className = 'v ' + (s.wsAlive === s.wsTarget ? 'ok' : 'bad');
-      document.getElementById('wsMsg').textContent = 'پیام‌ها: ' + s.wsMsgCount + ' | آخرین: ' +
-        (s.lastWsMsgAt ? Math.round((Date.now()-s.lastWsMsgAt)/1000) + 's پیش' : '—');
-      document.getElementById('pool').textContent = s.pools || '—';
-      document.getElementById('poolItems').textContent = 'BOC آماده: ' + (s.poolItems || 0);
-      const b = document.getElementById('burst');
+      Q('wsMsg').textContent = 'پیام‌ها: ' + s.wsMsgCount + ' | آخرین: ' + (s.lastWsMsgAt ? Math.round((Date.now()-s.lastWsMsgAt)/1000) + 's پیش' : '—');
+      Q('pool').textContent = s.pools || '—';
+      Q('poolItems').textContent = 'BOC آماده: ' + (s.poolItems || 0);
+      const b = Q('burst');
       b.textContent = (s.burst && s.burst !== 'idle') ? 'شلیک!' : 'آماده'; b.className = 'v ' + ((s.burst && s.burst !== 'idle') ? 'warn' : 'ok');
-      document.getElementById('events').textContent = 'کل رویدادها: ' + s.events;
+      Q('events').textContent = 'کل رویدادها: ' + s.events;
     }
-    document.getElementById('aggN').textContent = d.agg.bursts;
-    document.getElementById('aggD').textContent = d.agg.fired + ' درخواست | ok ' + d.agg.ok + ' | 429: ' + d.agg.rl429 + (d.agg.rl429 ? ' ⚠' : ' ✓');
-    document.getElementById('wr').textContent = d.agg.wins + ' ✅ / ' + d.agg.refires + ' 🔁';
+    Q('aggN').textContent = d.agg.bursts;
+    Q('aggD').textContent = d.agg.fired + ' درخواست | ok ' + d.agg.ok + ' | 429: ' + d.agg.rl429 + (d.agg.rl429 ? ' ⚠' : ' ✓');
+    Q('wr').textContent = d.agg.wins + ' ✅ / ' + d.agg.refires + ' 🔁';
+    // مأموریت‌های برداشت فعال
+    const wj = d.withdraw || { active: [], history: [] };
+    const act = wj.active || [];
+    Q('wjobs').querySelector('tbody').innerHTML = act.length
+      ? act.map(j => '<tr><td><b>' + esc(j.asset) + '</b> از ' + esc(j.walletId) + '/' + esc(j.version) +
+          ' — وضعیت: <span class="' + (j.state==='done'?'ok':j.state==='armed'?'vi':j.state==='firing'?'warn':'dim') + '">' + esc(wstate(j.state)) + '</span>' +
+          ' | تلاش: ' + j.attempts + ' | ارسال ok/429/err: ' + j.firedOk + '/' + j.firedRl + '/' + j.firedErr +
+          (j.lastError ? ' | <span class="bad">خطا: ' + esc(j.lastError) + '</span>' : '') +
+          ' <button class="cxl" data-id="' + esc(j.id) + '" onclick="cancelJob(this.dataset.id)">لغو</button></td></tr>').join('')
+      : '<tr><td class="dim">مأموریت فعالی نیست — برای برداشت توکن/NFT از دکمه‌های جدول پایین استفاده کنید.</td></tr>';
+    renderWallets(d);
     const tb = document.querySelector('#feed tbody');
     tb.innerHTML = d.events.length
-      ? d.events.map((e) => '<tr><td class="mono ' + (COLOR[e.type] || '') + '">' + escapeHtml(fmtEv(e)) + '</td></tr>').join('')
+      ? d.events.map((e) => '<tr><td class="mono ' + (COLOR[e.type] || '') + '">' + esc(fmtEv(e)) + '</td></tr>').join('')
       : '<tr><td class="dim">هنوز رویدادی نیست…</td></tr>';
   } catch (e) { /* حلقه بعدی */ }
 }
-function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function wstate(s) { return { arming:'در حال ساخت BOC', armed:'مسلح — منتظر واریز', firing:'در حال شلیک!', checking:'بررسی نتیجه…', done:'موفق ✅', cancelled:'لغو شد', failed:'ناکام — متوقف', error:'خطا' }[s] || s; }
+
+function renderWallets(d) {
+  const el = document.querySelector('#wallets tbody');
+  Q('balstate').innerHTML = d.balancePaused
+    ? '<span class="paused">⏸ پولینگ موجودی در لحظهٔ انفجار مکث کرد — بلافاصله بعد از انفجار ادامه می‌یابد</span>'
+    : '<span class="sec">به‌روزرسانی موجودی هر ' + BALREF + ' ثانیه در ' + BALSLICE + ' نوبت — در لحظهٔ انفجار مکث می‌کند</span>';
+  WCMDS = {}; WIDX = 0;
+  const bal = d.balances && d.balances.byAddr || {};
+  let html = '';
+  for (const w of (d.wallets||[])) {
+    let rows = '';
+    for (const v of Object.keys(w.versions||{})) {
+      const addr = w.versions[v];
+      const b = bal[addr.friendly];
+      const locked = (w.fire||[]).indexOf(v) < 0;
+      let cell = '<div class="mono">' + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
+      if (!b) cell += '<div class="dim sec">…</div>';
+      else {
+        cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>' + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
+        for (const j of (b.jettons||[])) {
+          if (j.balance > 0) cell += '<div class="jrow"><span class="badge">' + esc(j.symbol) + ': <b>' + esc(fmtTok(j.balance, j.decimals)) + '</b></span>' +
+            '<button class="wdr" onclick="doWithdraw(' + regCmd({walletId:w.id, version:v, kind:'jetton', master:j.master, jettonWallet:j.wallet, symbol:j.symbol, decimals:j.decimals, balance:j.balance}) + ')">برداشت</button></div>';
+        }
+        for (const n of (b.nfts||[])) {
+          cell += '<div class="jrow"><span class="badge">🖼 ' + esc(n.name) + (n.collection? ' <span class="dim">('+esc(n.collection)+')</span>':'') + '</span>' +
+            '<button class="wdr" onclick="doWithdraw(' + regCmd({walletId:w.id, version:v, kind:'nft', nft:n.address, name:n.name}) + ')">برداشت</button></div>';
+        }
+        if (!(b.jettons||[]).length && !(b.nfts||[]).length) cell += '<div class="dim sec">جتون/NFT: ندارد</div>';
+      }
+      rows += '<tr><td>' + esc(w.id) + ' <span class="dim">(' + w.words + 'ک)</span></td><td class="dim">' + esc(v) + '</td><td>' + cell + '</td></tr>';
+    }
+    html += rows || '<tr><td>' + esc(w.id) + '</td><td class="bad" colspan="2">آدرس‌سازی ناموفق: ' + esc(w.error||'؟') + '</td></tr>';
+  }
+  el.innerHTML = html || '<tr><td class="dim">ولتی تعریف نشده…</td></tr>';
+}
+
+var WCMDS = {}, WIDX = 0;
+function regCmd(cmd) { WIDX++; WCMDS[WIDX] = cmd; return WIDX; }
+
+async function doWithdraw(idx) {
+  var cmd = WCMDS[idx]; if (!cmd) return;
+  var what = cmd.kind === 'nft' ? ('NFT «' + (cmd.name||'') + '»') : ('توکن ' + (cmd.symbol||'') + ' (' + fmtTok(cmd.balance, cmd.decimals) + ')');
+  if (!confirm('برداشت ' + what + ' از ' + cmd.walletId + '/' + cmd.version + ' فعال شود؟\n(10 BOC ساخته می‌شود؛ لحظهٔ واریز TON بعدی موازی با شلیک اصلی شلیک می‌کند؛ شلیک اصلی TON خاموش نمی‌شود)')) return;
+  var r = await fetch('/api/withdraw', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(cmd) });
+  alert(r.ok ? '✅ فرمان برداشت ثبت شد — مأموریت در جدول «مأموریت‌های فعال» دیده می‌شود.' : '❌ ثبت فرمان ناموفق: ' + r.status);
+}
+async function cancelJob(id) {
+  if (!confirm('مأموریت ' + id + ' لغو شود؟')) return;
+  var r = await fetch('/api/cancel', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({jobId:id}) });
+  alert(r.ok ? 'مأموریت لغو شد.' : 'لغو ناموفق: ' + r.status);
+}
+
 function fmtEv(e){
   const t = new Date(e.ts).toLocaleTimeString('en-GB');
   const f=(x,n=4)=>(x/1e9).toFixed(n);
@@ -180,24 +424,92 @@ function fmtEv(e){
     case 'pool-error': return t+' | POOL-ERR '+e.tag+': '+e.err;
     case 'no-withdrawal': return t+' | MISS '+e.walletId+'/'+e.version;
     case 'ready': return t+' | READY '+e.addresses+' addrs / '+e.wallets+' wallets, burst '+e.burst.ta+'+'+e.burst.tc+'rps x '+(e.burst.ms/1000)+'s';
-    case 'pools-ready': return t+' | POOLS-READY';
+    case 'withdraw-arm': return t+' | WDR-ARM '+(e.asset||'')+' on '+e.walletId+'/'+e.version;
+    case 'withdraw-armed': return t+' | WDR-READY '+(e.asset||'')+' '+e.walletId+'/'+e.version+' — '+e.bocs+' BOC built';
+    case 'withdraw-fire': return t+' | WDR-FIRE '+(e.asset||'')+' '+e.walletId+'/'+e.version+' attempt#'+e.attempts+' ('+e.trigger+')';
+    case 'withdraw-done': return t+' | WDR-DONE OK '+(e.asset||'')+' '+e.walletId+'/'+e.version+' after '+e.attempts+' attempt(s)';
+    case 'withdraw-cancelled': return t+' | WDR-CANCEL '+(e.asset||'')+' '+e.walletId+'/'+e.version;
+    case 'withdraw-failed': return t+' | WDR-FAILED '+(e.asset||'')+' '+e.walletId+'/'+e.version+' after '+e.attempts+' attempts';
+    case 'withdraw-build-error': return t+' | WDR-BUILD-ERR '+(e.err||'');
+    case 'withdraw-retry-armed': return t+' | WDR-RETRY-ARMED '+(e.asset||'')+' attempt#'+e.attempts+' failed — stays armed';
     default: return t+' | '+e.type;
   }
 }
 tick(); setInterval(tick, 2000);
 </script></body></html>`;
 
+// ---------- احراز هویت ----------
+const TOKEN = String(PANEL.token || '');
+function authed(req) {
+  if (!TOKEN) return true; // توکن خالی => فقط localhost پیشنهاد می‌شود
+  const url = new URL(req.url, 'http://x');
+  if (url.searchParams.get('token') === TOKEN) return true;
+  const h = req.headers.cookie || '';
+  const m = /(?:^|;\s*)sniper_token=([^;]+)/.exec(h);
+  return !!(m && m[1] === TOKEN);
+}
+
 const server = http.createServer((req, res) => {
-  if (req.url === '/api/status') {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/api/withdraw' && req.method === 'POST') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 20000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const cmd = JSON.parse(body);
+        cmd.action = 'arm';
+        if (!cmd.walletId || !cmd.version) throw new Error('walletId/version لازم است');
+        if (cmd.kind !== 'jetton' && cmd.kind !== 'nft') throw new Error('kind نامعتبر');
+        const f = writeCmd(cmd);
+        console.log(`[PANEL] فرمان برداشت ثبت شد: ${cmd.kind} ${cmd.symbol || cmd.name || ''} روی ${cmd.walletId}/${cmd.version} => ${f}`);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true }));
+      } catch (e) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, err: String(e.message || e) }));
+      }
+    });
+    return;
+  }
+  if (url.pathname === '/api/cancel' && req.method === 'POST') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const cmd = JSON.parse(body);
+        writeCmd({ action: 'cancel', jobId: String(cmd.jobId || '') });
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true }));
+      } catch (e) {
+        res.writeHead(400); res.end(JSON.stringify({ ok: false }));
+      }
+    });
+    return;
+  }
+  if (url.pathname === '/api/status') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(apiPayload()));
+    return;
+  }
+  // صفحهٔ اصلی
+  if (TOKEN && url.searchParams.get('token') === TOKEN) {
+    res.setHeader('Set-Cookie', 'sniper_token=' + TOKEN + '; Path=/; HttpOnly; SameSite=Lax');
+  }
+  if (!authed(req)) {
+    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><body style="background:#0e1116;color:#d7dde5;font-family:Tahoma;padding:40px">' +
+      '<h2>دسترسی به پنل نیازمند توکن است</h2><p>آدرس درست: <code>http://HOST:PORT/?token=XXXX</code> — توکن در config بخش PANEL است.</p></body></html>');
     return;
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(PAGE);
 });
 
-server.listen(PANEL.port, PANEL.host || '127.0.0.1', () => {
-  console.log(`پنل وضعیت: http://${PANEL.host || '127.0.0.1'}:${PANEL.port}  (فقط localhost — از راه دور با SSH tunnel)`);
-  console.log('منبع داده: logs/status.json + tail لاگ — هیچ اثری روی برنامهٔ اصلی ندارد');
+const HOST = PANEL.host || '0.0.0.0';
+server.listen(PANEL.port, HOST, () => {
+  console.log(`پنل کنترل: http://${HOST}:${PANEL.port}${TOKEN ? '/?token=…' : ''}  (پورت ${PANEL.port})`);
+  console.log('منبع: logs/status.json + tail لاگ + runtime/withdraw-jobs.json — فرمان‌ها با فایل به برنامه می‌رسند؛ صفر اثر روی مسیر داغ.');
 });

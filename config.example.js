@@ -152,9 +152,37 @@ const STABILITY = {
   },
 };
 
-// ─────────── ۱۱) پنل وضعیت (پروسهٔ جدا؛ فقط فایل‌خوان؛ صفر اثر روی مسیر داغ) ───────────
-//  اجرا: npm run panel   →  http://127.0.0.1:8787  (از راه دور: SSH tunnel)
-const PANEL = { host: '127.0.0.1', port: 8787 };
+// ─────────── ۱۱) پنل کنترل (پروسهٔ جدا؛ فقط فایل‌خوان؛ صفر اثر روی مسیر داغ) ───────────
+//  اجرا: npm run panel   →  http://HOST:PORT/?token=…
+//  host '0.0.0.0' یعنی از مرورگر بیرون سرور هم باز می‌شود؛ برای امنیت token الزامی است
+//  (توکن دلخواه خودتان — مثل رمز). روی 127.0.0.1 بگذارید اگر فقط SSH tunnel می‌خواهید.
+//  balanceRefreshSec/balanceSlices/balanceKeys = پولینگ موجودی جتون/NFT خود پنل است
+//  (نه برنامهٔ اصلی) و در لحظهٔ انفجارِ برنامهٔ اصلی خودکار مکث می‌کند.
+const PANEL = { host: '0.0.0.0', port: 8899, token: '«یک توکن دلخواه بگذارید»', balanceRefreshSec: 15, balanceSlices: 3, balanceKeys: [] };
+
+// ─────────── ۱۱ب) برداشت دستی توکن (جتون) و NFT از پنل ───────────
+//  هیچ‌وقت خودکار نیست: فقط وقتی در پنل روی «برداشت» یک توکن/NFT می‌زنید، مأموریت
+//  ساخته می‌شود؛ برنامه 10 BOC از پیش‌ساخته می‌سازد (مقصد × کامنت انسانی — عین
+//  ساختار برداشت TON با payload انتقال جتون op 0xf8a7ea5 / NFT op 0x5fcc3d14) و
+//  لحظهٔ واریز TON بعدی، موازی با شلیک اصلی شلیک می‌کند؛ با موفقیت خودش خاموش می‌شود.
+//  شلیک اصلی TON هرگز خاموش نمی‌شود — دو مسیر مستقل‌اند.
+//  کارمزد: sendMode 128 یعنی کل موجودی TON ولت پیام می‌شود؛ کارمزد واقعی از همان
+//  پرداخت می‌شود و باقی به مقصد برمی‌گردد؛ forwardTon فقط حداقل استاندارد است
+//  (0.0001 TON — همسان پیش‌فرض TON Keeper). مقدار ثابت «هزینه» لازم نیست.
+//  sendKeys: شناسهٔ کلیدهای TONAPI سقف‌بالا برای ارسال برداشت توکن (خالی = همهٔ کلیدها).
+const WITHDRAW = {
+  enabled: true,
+  poolSize: 10,            // تعداد BOC آماده برای هر مأموریت برداشت توکن
+  sendGapMs: 80,           // فاصلهٔ ارسال BOCها در هر شلیک
+  sendKeys: [],            // مثل ['T2','T3'] — کلیدهای سقف‌بالا؛ خالی = همه
+  forwardTon: '0.0001',    // forward fee داخل بدنهٔ انتقال (همسان TON Keeper)
+  valueTon: '0.05',        // مقدار اسمی پیام (با sendMode 128 بی‌اثر — کل موجودی می‌رود)
+  minGasTon: 0.02,         // کمترین TON روی ولت برای شلیک فوری هنگام فعال‌سازی
+  fireImmediatelyIfGas: true, // اگر همین حالا گاز روی ولت هست، همان لحظه شلیک کند
+  checkDelayMs: 5000,      // بعد از شلیک، چند ms بعد نتیجه بررسی شود
+  rebuildMs: 40000,        // بازسازی BOCهای کهنه مثل استخر اصلی
+  maxAttempts: 15,         // سقف تلاش هر مأموریت (0 = بی‌نهایت؛ بعد از آن «ناکام» می‌شود)
+};
 
 // ─────────── ۱۲) endpointها (دست نزنید مگر سرویس عوض شود) ───────────
 const ENDPOINTS = {
@@ -179,7 +207,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PANEL, ENDPOINTS,
+  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS,
   endpoints: ENDPOINTS[NETWORK],
   WALLETS: [
     ...WALLETS_24.map((w) => ({ ...w, words: 24, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),

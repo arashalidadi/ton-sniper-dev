@@ -30,6 +30,7 @@ const { CommentSource } = require('./lib/comments');
 const { RpcPool } = require('./lib/rpc');
 const { Health } = require('./lib/health');
 const { Alerts } = require('./lib/alerts');
+const { WithdrawManager } = require('./lib/withdraw');
 
 const NET = cfg.NETWORK;
 const MODE = cfg.MODE;
@@ -129,6 +130,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log('='.repeat(78));
 
   // ---------- ۴) شلیک ----------
+  const alerts = new Alerts(S.ALERTS); // زودتر ساخته می‌شود تا برداشت توکن هم از آن استفاده کند
   const burster = new Burster({
     net: NET,
     endpoints: cfg.endpoints,
@@ -203,6 +205,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     startSettle(key, (state.meta && state.meta.tDetect) || state.t0);
   };
 
+  // ---------- ۵ب) برداشت دستی توکن/NFT (مسیر کاملاً مستقل از شلیک اصلی) ----------
+  const withdraw = new WithdrawManager({
+    cfg, net: NET, endpoints: cfg.endpoints,
+    walletById, addrMap, source, rpc, burster, logj, alerts,
+  });
+  withdraw.setKeyPools({ tonapiKeys: taEntries });
+  withdraw.start();
+
   // ---------- ۶) گوش‌دادن ----------
   function onDeposit({ walletId, version, source: src, detail }) {
     const w = walletById.get(walletId);
@@ -215,6 +225,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     const t0 = Date.now();
     const fired = burster.burst(walletId, version, { tDetect: t0, source: src, detail });
     if (!fired) console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — پولِ مانده در بررسی بعد از انفجار دیده می‌شود`);
+    withdraw.onInflow(walletId, version); // برداشت دستی توکن/NFT — هزینهٔ صفر اگر مأموریتی مسلح نباشد
   }
 
   const listeners = new Listeners({
@@ -243,7 +254,6 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   }, 5000).unref();
 
   // ---------- ۸) سلامت، وضعیت، اعلان ----------
-  const alerts = new Alerts(S.ALERTS);
   const health = new Health({
     cfg, net: NET, mode: MODE, logj, listeners,
     getState: () => ({
@@ -253,6 +263,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
       burstsActive: burster.active.size,
       events: listeners.events,
+      withdraw: withdraw.summary(),
     }),
     alerts,
   });
@@ -289,6 +300,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     listeners.stop();
     burster.shutdown();
     for (const [, p] of pools) p.stop();
+    withdraw.stop();
     health.stop();
     logj.close();
     process.exit(0);
