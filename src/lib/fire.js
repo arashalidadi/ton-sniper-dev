@@ -1,0 +1,222 @@
+/**
+ * lib/fire.js — شلیک انفجاری: «ضرب‌آهنگ فرماندار + درین ۱ms جبرانی»
+ *
+ * قواعد (اثبات‌شده با لاگ):
+ *  • شلیک با ضرب‌آهنگ یکنواخت پیش می‌رود؛ هر ۱ms درین هرچه وقتش رسیده فوراً می‌فرستد؛
+ *    اگر حلقهٔ رویداد عقب افتاد، تیک بعدی جبران می‌کند ⇒ تعداد نهایی دقیق.
+ *  • توکن هر شلیک از فرماندار گرفته می‌شود ⇒ با چند انفجار هم‌زمان، سقف کلیدها
+ *    عادلانه تقسیم می‌شود و هیچ 429ی در کار نیست.
+ *  • باگ Toncenter نسخهٔ قبل: params به‌شکل شیء {boc} می‌رفت و ۹۹٪ پاسخ 500 بود؛
+ *    قالب درست jsonRPC آرایه است: params:[boc] ⇒ حالا هر ۳۰rps واقعاً می‌رسد.
+ *  • 429/403 ⇒ کلید تا cooldown کنار می‌رود (فرماندار)؛ هیچ شلیکی به کلید بنچ‌شده نمی‌رود.
+ *  • abortAllState: اگر N شلیک اول همه «وضعیت‌ردشده» بود (seqno کهنه) → انفجار زود بسته
+ *    می‌شود تا بودجهٔ کلیدها هدر نرود؛ استخر تازه و مسیر refire کار ادامه را می‌دهد.
+ * مسیر داغ فقط: pop استخر → take توکن → axios fire-and-forget. هیچ انتظاری نیست.
+ */
+const axios = require('axios');
+const https = require('https');
+
+class Burster {
+  constructor(opts) {
+    this.net = opts.net;
+    this.endpoints = opts.endpoints;
+    this.governor = opts.governor;          // Governor
+    this.burstMs = opts.burstMs;
+    this.echoGuardMs = opts.echoGuardMs;
+    this.abortAllState = opts.abortAllState || { enabled: false, afterN: 30 };
+    this.getPool = opts.getPool;            // (walletId, version) => BocPool
+    this.logj = opts.logj;
+    this.onBurstEnd = opts.onBurstEnd || (() => {});
+    this.agents = {
+      TA: new https.Agent({ keepAlive: true, maxSockets: 512, maxFreeSockets: 128 }),
+      TC: new https.Agent({ keepAlive: true, maxSockets: 512, maxFreeSockets: 128 }),
+    };
+    this.active = new Map();      // walletId|version -> state
+    this.lastBurstAt = new Map();
+    this.fired = new Map();       // boc -> ts (اکو خودمان)
+    this.secStats = new Map();
+    this.totalMiss = 0;
+    this.events = 0;
+  }
+
+  // ---------- اکوی خود ----------
+  isFired(boc) { return this.fired.has(boc); }
+  registerFired(boc) {
+    this.fired.set(boc, Date.now());
+    if (this.fired.size > 40000) {
+      const cutoff = Date.now() - 90000;
+      for (const [b, t] of this.fired) { if (t < cutoff) this.fired.delete(b); else break; }
+    }
+  }
+  burstRecently(key) {
+    const t = this.lastBurstAt.get(key) || 0;
+    return (Date.now() - t) < this.echoGuardMs;
+  }
+  isBursting(key) { return this.active.has(key); }
+
+  // ---------- شروع انفجار ----------
+  burst(walletId, version, meta) {
+    const key = walletId + '|' + version;
+    if (this.active.has(key)) return false;
+    const t0 = Date.now();
+    const state = {
+      key, walletId, version, meta, t0,
+      TA: { slot: t0, fired: 0, ok: 0, rl: 0, err: 0, state: 0, miss: 0, perKey: new Map() },
+      TC: { slot: t0, fired: 0, ok: 0, rl: 0, err: 0, state: 0, miss: 0, perKey: new Map() },
+      aborted: false,
+      plannedApprox: { TA: this.governor.share('TA') * Math.ceil(this.burstMs / 1000), TC: this.governor.share('TC') * Math.ceil(this.burstMs / 1000) },
+      drain: null, endTimer: null,
+    };
+    this.governor.join(key);
+    state.drain = setInterval(() => this._drain(state), 1);
+    state.endTimer = setTimeout(() => this._endBurst(state), this.burstMs);
+    this.active.set(key, state);
+    this.lastBurstAt.set(key, t0);
+    this.logj.write({ type: 'burst-start', net: this.net, walletId, version, key, started: t0, planned: state.plannedApprox, meta, ts: t0 });
+    console.log(`[FIRE] ${key} شلیک! سهم: TA=${state.plannedApprox.TA} TC=${state.plannedApprox.TC} طی ${this.burstMs}ms (${meta && meta.source})`);
+    return true;
+  }
+
+  // ---------- درین: قلب دقت ----------
+  _drain(state) {
+    const now = Date.now();
+    this._drainEp(state, 'TA', now);
+    this._drainEp(state, 'TC', now);
+  }
+  _drainEp(state, ep, now) {
+    const st = state[ep];
+    const tEnd = state.t0 + this.burstMs;
+    let guard = 0;
+    while (st.slot <= now && st.slot < tEnd && guard++ < 500) {
+      if (state.aborted) return;
+      const token = this.governor.take(ep, state.key);
+      if (!token) { st.slot += 5; continue; }   // سهم/سقف این لحظه پر است — چند میلی‌ثانیه بعد دوباره
+      this._fire(state, ep, token, st.slot);
+      // ضرب‌آهنگ یکنواخت بر پایهٔ سهم جاری فرماندار (با پیوستن انفجار بعدی خودبه‌خود باز می‌شود)
+      const gap = 1000 / Math.max(1, this.governor.share(ep));
+      st.slot += Math.max(2, Math.round(gap));
+    }
+  }
+
+  // ---------- یک شلیک ----------
+  _fire(state, ep, token, plannedT) {
+    const st = state[ep];
+    const pool = this.getPool(state.walletId, state.version);
+    const item = pool && pool.pop();
+    st.fired++;
+    this.events++;
+    st.perKey.set(token.keyId, (st.perKey.get(token.keyId) || 0) + 1);
+    if (!item) {
+      st.miss++; this.totalMiss++;
+      if (this.totalMiss % 50 === 1) console.log(`[FIRE] استخر ${state.walletId}/${state.version} خالی است — پمپ در حال پرکردن (#${this.totalMiss})`);
+      return;
+    }
+    this.registerFired(item.boc);
+    const t0 = Date.now();
+    const isTA = ep === 'TA';
+    const url = isTA ? this.endpoints.tonapiSend : this.endpoints.toncenterRPC;
+    const body = isTA
+      ? { boc: item.boc }
+      // اصلاح باگ 500: قالب jsonRPC درست — params آرایه است
+      : { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: [item.boc] };
+    const headers = isTA
+      ? { authorization: 'Bearer ' + token.key, 'content-type': 'application/json' }
+      : { 'X-API-Key': token.key, 'content-type': 'application/json' };
+    axios.post(url, body, { headers, httpsAgent: this.agents[ep], timeout: 8000, validateStatus: () => true })
+      .then((r) => {
+        const ms = Date.now() - t0;
+        const kind = (r.status >= 200 && r.status < 300) ? 'ok'
+          : (r.status === 429 || r.status === 403) ? 'rl'
+          : (r.status === 406 || r.status === 500) ? 'state' : 'err';
+        if (kind === 'ok') st.ok++;
+        else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT); return; }
+        else if (kind === 'state') st.state++;
+        else st.err++;
+        this._stat(ep, kind);
+        this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT);
+        this._maybeAbort(state);
+      })
+      .catch((er) => {
+        const status = er.response ? er.response.status : 0;
+        if (status === 429 || status === 403) this.governor.bench(ep, token.keyId);
+        st.err++;
+        this._stat(ep, 'err');
+        this._logFire(state, ep, token.keyId, item, status, 'err', Date.now() - t0, plannedT, String(er.message || er).slice(0, 120));
+        this._maybeAbort(state);
+      });
+  }
+
+  _logFire(state, ep, keyId, item, status, kind, ms, plannedT, err) {
+    this.logj.write({
+      type: 'fire', net: this.net, walletId: state.walletId, version: state.version, ep, key: keyId,
+      hash: item.hash, comment: item.comment, dest: item.dest, status, kind, ms, seqno: item.seqno, plannedT, sentT: Date.now(), ts: Date.now(),
+      ...(err ? { err } : {}),
+    });
+  }
+
+  /** اگر N شلیک اول همه وضعیت‌ردشده بود (seqno کهنه) → انفجار زود بسته می‌شود */
+  _maybeAbort(state) {
+    if (!this.abortAllState.enabled || state.aborted) return;
+    for (const ep of ['TA', 'TC']) {
+      const st = state[ep];
+      if (st.fired >= this.abortAllState.afterN && st.ok === 0 && st.state >= this.abortAllState.afterN) {
+        state.aborted = true;
+        console.log(`[FIRE] ${state.key} همهٔ ${st.fired} شلیک اول ${ep} وضعیت‌ردشده — seqno کهنه؛ قطع زودهنگام + شلیک مجدد با seqno تازه`);
+        this.logj.write({ type: 'burst-abort', net: this.net, key: state.key, ep, afterN: st.fired, ts: Date.now() });
+        this._endBurst(state);
+        return;
+      }
+    }
+  }
+
+  // ---------- پایان انفجار ----------
+  _endBurst(state) {
+    if (!this.active.has(state.key)) return;
+    clearInterval(state.drain);
+    clearTimeout(state.endTimer);
+    this.governor.leave(state.key);
+    this.active.delete(state.key);
+    const summary = {
+      type: 'burst-summary', net: this.net, key: state.key,
+      started: state.t0, ended: Date.now(), durationMs: Date.now() - state.t0,
+      aborted: !!state.aborted,
+      planned: state.plannedApprox,
+      fired: { TA: state.TA.fired, TC: state.TC.fired },
+      ok: { TA: state.TA.ok, TC: state.TC.ok },
+      rl: { TA: state.TA.rl, TC: state.TC.rl },
+      state: { TA: state.TA.state, TC: state.TC.state },
+      miss: { TA: state.TA.miss, TC: state.TC.miss },
+      err: { TA: state.TA.err, TC: state.TC.err },
+      perKey: { TA: Object.fromEntries(state.TA.perKey), TC: Object.fromEntries(state.TC.perKey) },
+      ts: Date.now(),
+    };
+    this.logj.write(summary);
+    console.log(`[FIRE-END] ${state.key} TA=${summary.fired.TA} TC=${summary.fired.TC} | ok ${summary.ok.TA}+${summary.ok.TC} | 429 ${summary.rl.TA}+${summary.rl.TC} | state ${summary.state.TA}+${summary.state.TC} | استخرخالی ${summary.miss.TA + summary.miss.TC}${state.aborted ? ' | قطع زودهنگام' : ''}`);
+    this.onBurstEnd(state.key, state);
+  }
+
+  // ---------- آمار ثانیه‌ای ----------
+  _stat(ep, kind) {
+    const sec = Math.floor(Date.now() / 1000);
+    const s = this.secStats.get(sec) || { sent: 0, ok: 0, rl: 0, state: 0, err: 0, TA: 0, TC: 0 };
+    s.sent++; s[ep]++;
+    if (kind === 'ok') s.ok++; else if (kind === 'rl') s.rl++; else if (kind === 'state') s.state++; else s.err++;
+    this.secStats.set(sec, s);
+    if (this.secStats.size > 30) {
+      const cutoff = Math.floor(Date.now() / 1000) - 15;
+      for (const k of this.secStats.keys()) if (k < cutoff) this.secStats.delete(k);
+    }
+  }
+  lastSecond() {
+    const sec = Math.floor(Date.now() / 1000) - 1;
+    return this.secStats.get(sec) || null;
+  }
+
+  shutdown() {
+    for (const [, s] of this.active) { clearInterval(s.drain); clearTimeout(s.endTimer); }
+    this.active.clear();
+    for (const a of Object.values(this.agents)) a.destroy();
+  }
+}
+
+module.exports = { Burster };

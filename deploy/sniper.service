@@ -1,0 +1,34 @@
+# deploy/sniper.service — سرویس systemd برای پایداری کامل
+#
+# نصب (به‌جای start.sh برای اجرای دائمی — توصیهٔ اصلی):
+#   1) MODE در config.js را بگذارید ('production' برای مین‌نت)
+#   2) sudo cp deploy/sniper.service /etc/systemd/system/sniper.service
+#   3) sudo systemctl daemon-reload
+#   4) sudo systemctl enable --now sniper
+#
+# با این سرویس: هر ری‌استارت سرور یا هر خروج برنامه → systemd ظرف ۱ ثانیه دوباره بالا می‌آورد.
+# لاگ: journalctl -u sniper -f    |    وضعیت: systemctl status sniper
+# توقف: sudo systemctl stop sniper
+
+[Unit]
+Description=TON Sniper - zero balance sniping withdrawal bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# ⚠ مسیر WorkingDirectory را به مسیر خودتان تغییر دهید (مسیر پروداکشن)
+WorkingDirectory=/home/duna/wallet/ton-sniper-prod
+Environment=SNIPER_MODE=production
+ExecStart=/usr/bin/env node src/watchtower.js
+Restart=always
+RestartSec=1
+KillSignal=SIGINT
+TimeoutStopSec=15
+Nice=-5
+LimitNOFILE=65535
+# روی سرور کم‌منبع (2GB): heap محافظت‌شده
+Environment=NODE_OPTIONS=--max-old-space-size=768
+
+[Install]
+WantedBy=multi-user.target

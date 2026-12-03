@@ -1,0 +1,8 @@
+node_modules/
+logs/
+*.pid
+seeds-export-*.json
+secrets*.json
+config.js
+.DS_Store
+npm-install.log

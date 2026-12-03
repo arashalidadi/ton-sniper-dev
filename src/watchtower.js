@@ -1,0 +1,313 @@
+/**
+ * watchtower.js — «تک‌تیرانداز» برنامهٔ نهایی یکپارچه چندولتی
+ *
+ * اجرا:   ./start.sh            (بر اساس MODE در config)
+ *         ./stop.sh
+ *
+ * کارکرد:
+ *  • روی نسخه‌های مشخص‌شدهٔ هر ولت گوش می‌دهد (config: per-wallet listen)
+ *  • لحظهٔ تشخیص واریز => شلیک فوری BOCهای از پیش‌ساخته از همان نسخه‌ای که واریز آمده
+ *    (نسخهٔ قفل/غیرشلیک در config => بدون شلیک)
+ *  • انفجار دقیق ۷۰ TONAPI + ۳۰ Toncenter در ثانیه طی ۳ ثانیه؛ با چند واریز هم‌زمان
+ *    فرماندار سقف کلیدها را عادلانه تقسیم می‌کند — هیچ 429 و هیچ واریزِ گم‌شده‌ای نیست
+ *  • بعد از هر انفجار موجودی بررسی می‌شود؛ اگر پولی مانده (اسپم قبل از واریز واقعی،
+ *    واریز دیر ثبت‌شده، seqno کهنه) خودکار تا ۳ بار با seqno تازه دوباره شلیک می‌شود
+ *  • Toncenter با قالب درست jsonRPC (params:[boc]) — هر ۳۰rps واقعاً می‌رسد
+ *  • استخر BOC خودتنظیم؛ اکوی خودی فیلتر؛ ضربان status.json؛ اعلان اختیاری تلگرام
+ */
+const axios = require('axios');
+const path = require('path');
+
+const cfg = require('../config');
+const { createJsonl, createStatusLine } = require('./lib/log');
+const { deriveAddresses, createBuilder, TON } = require('./lib/boc');
+const { BocPool } = require('./lib/pool');
+const { KeyBudget } = require('./lib/keys');
+const { Governor } = require('./lib/governor');
+const { Burster } = require('./lib/fire');
+const { Listeners } = require('./lib/listen');
+const { CommentSource } = require('./lib/comments');
+const { RpcPool } = require('./lib/rpc');
+const { Health } = require('./lib/health');
+const { Alerts } = require('./lib/alerts');
+
+const NET = cfg.NETWORK;
+const MODE = cfg.MODE;
+const S = cfg.STABILITY;
+const DUST = Math.round(S.REFIRE.dustTon * TON);
+
+(async () => {
+  console.log('='.repeat(78));
+  console.log(`  TON-SNIPER — حالت: ${MODE.toUpperCase()} | شبکه: ${NET.toUpperCase()} | شروع...`);
+  console.log('='.repeat(78));
+
+  // ---------- ۰) زیرساخت: rpc، بودجهٔ کلیدها، فرماندار ----------
+  const rpc = new RpcPool({
+    net: NET,
+    endpoints: cfg.endpoints,
+    tonapiKeys: cfg.TONAPI_WS_KEYS,
+    toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === NET) ? k.key : null)).filter(Boolean),
+  });
+
+  const taEntries = cfg.TONAPI_KEYS.map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
+  const tcEntries = cfg.TONCENTER_KEYS
+    .filter((k) => k.net === 'both' || k.net === NET)
+    .map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
+  const taBudget = new KeyBudget(taEntries, cfg.BURST.TA_RPS);
+  const tcBudget = new KeyBudget(tcEntries, cfg.BURST.TC_RPS);
+  const governor = new Governor({ taBudget, tcBudget, cooldownMs: S.KEY_COOLDOWN_MS });
+  console.log(`  بودجهٔ TONAPI:    هدف ${cfg.BURST.TA_RPS}/s → مؤثر ${taBudget.effectiveRps}/s  [${taBudget.describe()}]`);
+  if (taBudget.effectiveRps < cfg.BURST.TA_RPS) console.log(`  ⚠ جمع سقف کلیدهای TONAPI روی ${NET} از هدف کمتر است — کلید جدید در config اضافه کنید`);
+  console.log(`  بودجهٔ Toncenter: هدف ${cfg.BURST.TC_RPS}/s → مؤثر ${tcBudget.effectiveRps}/s  [${tcBudget.describe()}]`);
+  if (tcBudget.effectiveRps < cfg.BURST.TC_RPS) console.log(`  ⚠ جمع سقف کلیدهای Toncenter روی ${NET} از هدف کمتر است`);
+
+  // ---------- ۱) مقصد برداشت ----------
+  const destList = (cfg.DEST.mode === 'pool' && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single];
+  console.log(`  مقصد برداشت (${cfg.DEST.mode}): ${destList.length === 1 ? destList[0] : destList.length + ' آدرس چرخشی'}`);
+  if (MODE === 'production' && cfg.DEST.mode === 'single' && cfg.DEST.single === cfg.TREASURY.raw) {
+    console.log('  ⚠ حالت production با مقصد تکیِ خزانهٔ تست — برای پروداکشن واقعی DEST را تنظیم کنید');
+  }
+
+  // ---------- ۲) آدرس‌ها و سازنده‌ها (هر ولت: listen و fire جدا) ----------
+  const addrMap = new Map();   // hash -> {walletId, version, raw, friendly}
+  const walletById = new Map();
+  const walletRows = [];
+
+  for (const w of cfg.WALLETS) {
+    walletById.set(w.id, w);
+    const row = { id: w.id, words: w.words, listen: w.listen, fire: w.fire, versions: {} };
+    const derived = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
+    for (const version of w.listen) {
+      const a = derived.addresses[version];
+      const h = a.raw.split(':')[1].toLowerCase();
+      addrMap.set(h, { walletId: w.id, version, raw: a.raw, friendly: a.friendly });
+      row.versions[version] = a.friendly;
+    }
+    walletRows.push(row);
+  }
+  const listenCount = [...addrMap.values()].length;
+
+  // ---------- ۳) منبع کامنت + استخرهای BOC (فقط نسخه‌های قابل‌شلیک) ----------
+  const burstNeed = Math.ceil((taBudget.effectiveRps + tcBudget.effectiveRps) * (cfg.BURST.MS / 1000));
+  const poolTarget = burstNeed + S.POOL.margin;
+  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget);
+  console.log('  ' + source.describe());
+  console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
+
+  const logj = createJsonl(path.join(__dirname, '..', 'logs', `watchtower-${NET}.jsonl`));
+  const pools = new Map(); // walletId|version -> BocPool
+  let poolsReady = 0;
+  for (const w of cfg.WALLETS) {
+    const derived = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
+    for (const version of w.fire) {
+      if (!w.listen.includes(version)) continue;
+      const key = `${w.id}|${version}`;
+      const builder = await createBuilder({ mnemonic: w.mnemonic, version, net: NET });
+      const pool = new BocPool({
+        tag: key,
+        target: poolTarget,
+        builder,
+        source,
+        rpc,
+        logj,
+        onReady: (tag, size, target) => {
+          if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
+        },
+      });
+      pools.set(key, pool);
+    }
+  }
+  for (const [, p] of pools) p.start();
+
+  console.log(`  ولت‌ها (${walletRows.length}) — گوش‌دادن روی ${listenCount} آدرس:`);
+  for (const r of walletRows) {
+    const lock = r.listen.filter((v) => !r.fire.includes(v));
+    const parts = Object.entries(r.versions).map(([v, f]) => `${v}=${f.slice(0, 12)}…${lock.includes(v) ? '(فقط‌گوش)' : ''}`);
+    console.log(`    ${r.id.padEnd(4)} ${r.words === 12 ? '(۱۲ک)' : '(۲۴ک)'} ${parts.join('  ')}`);
+    if (lock.length) console.log(`      ⚠ نسخه‌های فقط‌گوش (بدون شلیک): ${lock.join(', ')}`);
+  }
+  console.log('='.repeat(78));
+
+  // ---------- ۴) شلیک ----------
+  const burster = new Burster({
+    net: NET,
+    endpoints: cfg.endpoints,
+    governor,
+    burstMs: cfg.BURST.MS,
+    echoGuardMs: S.LISTEN.echoGuardMs,
+    abortAllState: cfg.BURST.abortAllState,
+    logj,
+    getPool: (walletId, version) => pools.get(`${walletId}|${version}`),
+  });
+
+  // ---------- ۵) بعد از انفجار: نتیجه + شلیک مجدد در صورت پولِ مانده ----------
+  const settleActive = new Set();
+  const refireCount = new Map();
+
+  async function accOf(key) {
+    const [walletId, version] = key.split('|');
+    for (const a of addrMap.values()) {
+      if (a.walletId === walletId && a.version === version) return a;
+    }
+    return null;
+  }
+
+  async function startSettle(key, tDetect) {
+    if (settleActive.has(key)) return;
+    settleActive.add(key);
+    try { await runSettle(key, tDetect); } catch (e) { /* هرگز نمرید */ }
+    settleActive.delete(key);
+  }
+
+  async function runSettle(key, tDetect) {
+    const rec = await accOf(key);
+    if (!rec) return;
+    const t0 = Date.now();
+    let refires = refireCount.get(key) || 0;
+    while (Date.now() - t0 < S.OUTCOME.maxMs) {
+      await new Promise((r) => setTimeout(r, S.OUTCOME.everyMs));
+      let info = null;
+      try { info = await rpc.accInfo(rec.raw); } catch (e) { continue; }
+      const bal = info.balance || 0;
+      if (bal <= DUST) {
+        const lat = Date.now() - tDetect;
+        console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (پول به مقصد رفت)`);
+        logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires });
+        if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms (${NET})`);
+        refireCount.delete(key);
+        return;
+      }
+      // پول مانده روی ولت — شلیک مجدد با seqno تازه (اسپم قبل از واریز واقعی / واریز دیر / seqno کهنه)
+      const canRefire = refires < S.REFIRE.max
+        && !burster.isBursting(key)
+        && Date.now() - t0 > 600
+        && Date.now() - (refireCount.get(key + ':at') || 0) > S.REFIRE.delayMs;
+      if (canRefire) {
+        refires++;
+        refireCount.set(key, refires);
+        refireCount.set(key + ':at', Date.now());
+        console.log(`[REFIRE] ${key} پول مانده (${(bal / TON).toFixed(4)} TON) — شلیک مجدد #${refires}/${S.REFIRE.max} با seqno تازه`);
+        logj.write({ type: 'refire', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), balance: bal, refire: refires });
+        if (S.ALERTS.onRefire) alerts.send(`🔁 ${key} شلیک مجدد #${refires} — ${(bal / TON).toFixed(4)} TON مانده (${NET})`);
+        burster.burst(rec.walletId, rec.version, { tDetect: Date.now(), source: 'refire', refire: refires });
+        return; // پایان این انفجار دوباره startSettle می‌چیند
+      }
+    }
+    console.log(`[MISS] ${key} بعد از انفجار برداشته نشد — بررسی شود`);
+    logj.write({ type: 'no-withdrawal', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), refires });
+  }
+
+  burster.onBurstEnd = (key, state) => {
+    const pool = pools.get(key);
+    if (pool) pool.rebuild('burst-end');
+    startSettle(key, (state.meta && state.meta.tDetect) || state.t0);
+  };
+
+  // ---------- ۶) گوش‌دادن ----------
+  function onDeposit({ walletId, version, source: src, detail }) {
+    const w = walletById.get(walletId);
+    if (!w) return;
+    if (!w.fire.includes(version)) {
+      console.log(`[HIT] ${walletId}/${version} واریز روی نسخهٔ بدون‌شلیک (قفل؟) — گوش می‌دهیم، شلیک نمی‌کنیم`);
+      logj.write({ type: 'deposit-locked', net: NET, walletId, version, source: src, ts: Date.now(), detail });
+      return;
+    }
+    const t0 = Date.now();
+    const fired = burster.burst(walletId, version, { tDetect: t0, source: src, detail });
+    if (!fired) console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — پولِ مانده در بررسی بعد از انفجار دیده می‌شود`);
+  }
+
+  const listeners = new Listeners({
+    net: NET,
+    endpoints: cfg.endpoints,
+    addrMap,
+    onDeposit,
+    logj,
+    taKeys: cfg.TONAPI_WS_KEYS,
+    tcKeys: cfg.TONCENTER_WS_KEYS,
+    rpc,
+    pollFallbackMs: S.LISTEN.pollFallbackMs,
+    echoGuardMs: S.LISTEN.echoGuardMs,
+    dedupMs: S.LISTEN.dedupMs,
+    isFired: (boc) => burster.isFired(boc),
+  });
+  listeners.start();
+
+  // ---------- ۷) بازسازی دوره‌ای اکانت‌های فعال (انقضای ~۶۰s) ----------
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, pool] of pools) {
+      if (burster.isBursting(key)) continue; // وسط انفجار استخر عوض نمی‌شود
+      pool.tickPeriodic(now);
+    }
+  }, 5000).unref();
+
+  // ---------- ۸) سلامت، وضعیت، اعلان ----------
+  const alerts = new Alerts(S.ALERTS);
+  const health = new Health({
+    cfg, net: NET, mode: MODE, logj, listeners,
+    getState: () => ({
+      ws: listeners.wsAlive,
+      pools: `${poolsReady}/${pools.size}`,
+      poolItems: [...pools.values()].reduce((x, p) => x + p.size, 0),
+      burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
+      burstsActive: burster.active.size,
+      events: listeners.events,
+    }),
+    alerts,
+  });
+  health.start();
+
+  const status = createStatusLine(NET, () => ({
+    ws: listeners.wsAlive,
+    pools: `${poolsReady}/${pools.size}`,
+    burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
+    events: listeners.events,
+  }));
+  setInterval(status, 1000).unref();
+  setInterval(() => {
+    const s = burster.lastSecond();
+    if (s) console.log(`[STAT][${NET}] sent=${s.sent} ok=${s.ok} 429=${s.rl} state=${s.state} err=${s.err} TA=${s.TA} TC=${s.TC}`);
+  }, 1000).unref();
+
+  // ---------- ۹) پیش‌گرم سوکت‌ها ----------
+  try {
+    await Promise.all([
+      axios.get(`${cfg.endpoints.tonapiRest}/blockchain/accounts/${cfg.DEST.single.replace(':', '%3A')}`, { timeout: 6000 }).catch(() => {}),
+      axios.post(cfg.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'getMasterchainInfo', params: [] }, { headers: { 'content-type': 'application/json' }, timeout: 6000 }).catch(() => {}),
+    ]);
+    console.log('[WARM] سوکت‌های keep-alive آماده شدند');
+  } catch (e) { /* پیش‌گرم اختیاری */ }
+
+  console.log(`[READY] ${NET} — گوش دادن روی ${listenCount} آدرس در ${cfg.WALLETS.length} ولت — منتظر واریز... (استخرها تا ${poolTarget} در حال پر شدن)`);
+  logj.write({ type: 'ready', net: NET, mode: MODE, addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });
+  if (S.ALERTS.enabled) alerts.send(`🚀 ton-sniper اجرا شد — ${MODE}/${NET} — ${listenCount} آدرس، انفجار ${taBudget.effectiveRps}+${tcBudget.effectiveRps}rps×${cfg.BURST.MS / 1000}s`);
+
+  // ---------- ۱۰) توقف تمیز ----------
+  function shutdown() {
+    console.log('\n[STOP] ton-sniper در حال توقف...');
+    listeners.stop();
+    burster.shutdown();
+    for (const [, p] of pools) p.stop();
+    health.stop();
+    logj.close();
+    process.exit(0);
+  }
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+})().catch((e) => {
+  console.error('[FATAL]', e);
+  process.exit(1);
+});
+
+// محافظ‌های سطح فرایند: خطای گذرا هرگز برنامه را نمی‌کشد؛ خطای مرگبار → خروج تمیز
+// (systemd/start.sh دوباره بالا می‌آورد — هدف: هیچ لحظه‌ای بدون گوش‌دادن نمانیم)
+process.on('unhandledRejection', (e) => {
+  console.error('[REJ]', (e && (e.stack || e.message)) || e);
+  try { require('fs').appendFileSync(path.join(__dirname, '..', 'logs', 'fatal.log'), new Date().toISOString() + ' REJ ' + String((e && (e.stack || e.message)) || e) + '\n'); } catch (_) {}
+});
+process.on('uncaughtException', (e) => {
+  console.error('[FATAL-UNCAUGHT]', (e && (e.stack || e.message)) || e);
+  try { require('fs').appendFileSync(path.join(__dirname, '..', 'logs', 'fatal.log'), new Date().toISOString() + ' FATAL ' + String((e && (e.stack || e.message)) || e) + '\n'); } catch (_) {}
+  process.exit(1);
+});

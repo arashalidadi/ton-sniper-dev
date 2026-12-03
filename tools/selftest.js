@@ -1,0 +1,122 @@
+/**
+ * tools/selftest.js — خودآزمایی بدون نوشتن روی زنجیره
+ *
+ * اجرا: node tools/selftest.js [--live]
+ *   بدون --live: فقط محاسبات محلی (config، آدرس‌ها، کامنت‌ها، بودجه، فرماندار)
+ *   با --live  : یک پیام واقعیِ ولتِ نو (بدون موجودی) به Toncenter/TONAPI می‌فرستد
+ *                تا قالب sendBoc (params:[boc]) و پذیرش stateInit=sq0 را ثابت کند — بی‌خطر.
+ */
+const cfg = require('../config');
+const { deriveAddresses, createBuilder } = require('../src/lib/boc');
+const { CommentSource } = require('../src/lib/comments');
+const { KeyBudget } = require('../src/lib/keys');
+const { Governor } = require('../src/lib/governor');
+const { RpcPool } = require('../src/lib/rpc');
+
+const LIVE = process.argv.includes('--live');
+let fail = 0;
+const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) fail++; };
+
+(async () => {
+  console.log('═══ خودآزمایی ton-sniper ═══');
+  console.log(`حالت: ${cfg.MODE} → شبکه: ${cfg.NETWORK}`);
+
+  // ۱) ساختار config
+  console.log('— config —');
+  const ids = cfg.WALLETS.map((w) => w.id);
+  ok(new Set(ids).size === ids.length, 'شناسهٔ ولت‌ها یکتاست');
+  let wordsOk = true;
+  for (const w of cfg.WALLETS) {
+    const n = w.mnemonic.trim().split(/\s+/).length;
+    if (n !== w.words) { wordsOk = false; console.log(`    ✗ ${w.id}: سید ${n} کلمه‌ای ولی words=${w.words}`); }
+    if (!w.listen.length) { wordsOk = false; console.log(`    ✗ ${w.id}: listen خالی`); }
+    for (const v of w.fire) if (!w.listen.includes(v)) { wordsOk = false; console.log(`    ✗ ${w.id}: fire شامل ${v} ولی listen نه — شلیک از نسخهٔ ناشنیده ممنوع`); }
+  }
+  ok(wordsOk, 'طول سیدها (۱۲/۲۴) و سازگاری listen/fire درست');
+  ok(['v3R2', 'v4R2', 'v5R1'].every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), 'پوشش هر سه نسخه در گوش‌دادن');
+  ok(cfg.DEST.single && cfg.DEST.single.startsWith('0:'), 'مقصد single فرم RAW است (bounce نمی‌شود)');
+
+  // ۲) آدرس‌ها
+  console.log('— آدرس‌ها —');
+  for (const w of cfg.WALLETS) {
+    const d = await deriveAddresses({ mnemonic: w.mnemonic, net: cfg.NETWORK });
+    console.log(`  ${w.id} (${w.words}ک): v3=${d.addresses.v3R2.friendly}`);
+    console.log(`       v4=${d.addresses.v4R2.friendly}`);
+    console.log(`       v5=${d.addresses.v5R1.friendly}`);
+  }
+
+  // ۳) کامنت‌ها — یکتایی داخل انفجار
+  console.log('— کامنت‌ها —');
+  const destList = cfg.DEST.mode === 'pool' && cfg.DEST.pool.length ? cfg.DEST.pool : [cfg.DEST.single];
+  const poolTarget = Math.ceil((70 + 30) * (cfg.BURST.MS / 1000)) + cfg.STABILITY.POOL.margin;
+  const src = new CommentSource(cfg.COMMENTS, destList, poolTarget);
+  console.log('  ' + src.describe());
+  const seen = new Set();
+  let dup = 0;
+  for (let i = 0; i < poolTarget; i++) {
+    const item = src.next();
+    const k = item.destRaw + '|' + item.comment;
+    if (seen.has(k)) dup++;
+    seen.add(k);
+  }
+  ok(dup === 0, `داخل یک انفجارِ ${poolTarget}تایی هیچ ترکیب (مقصد×کامنت) تکراری نیست`);
+  const sample = src.next();
+  console.log(`  نمونه: مقصد=${sample.destRaw.slice(0, 14)}… کامنت=${JSON.stringify(sample.comment)}`);
+
+  // ۴) بودجه و فرماندار
+  console.log('— بودجه و فرماندار —');
+  const taEntries = cfg.TONAPI_KEYS.map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[cfg.NETWORK]) || 0 }));
+  const tcEntries = cfg.TONCENTER_KEYS.filter((k) => k.net === 'both' || k.net === cfg.NETWORK).map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[cfg.NETWORK]) || 0 }));
+  const ta = new KeyBudget(taEntries, cfg.BURST.TA_RPS);
+  const tc = new KeyBudget(tcEntries, cfg.BURST.TC_RPS);
+  console.log(`  TONAPI:    هدف ${cfg.BURST.TA_RPS} → مؤثر ${ta.effectiveRps}  [${ta.describe()}]`);
+  console.log(`  Toncenter: هدف ${cfg.BURST.TC_RPS} → مؤثر ${tc.effectiveRps}  [${tc.describe()}]`);
+  const gov = new Governor({ taBudget: ta, tcBudget: tc, cooldownMs: cfg.STABILITY.KEY_COOLDOWN_MS });
+  gov.join('B1');
+  ok(gov.share('TA') === ta.effectiveRps, `یک انفجار: سهم کامل ${ta.effectiveRps}rps`);
+  gov.join('B2');
+  const half = Math.floor(ta.effectiveRps / 2);
+  ok(gov.share('TA') === half, `دو انفجار هم‌زمان: سهم هرکدام ${half}rps (عادلانه، بدون 429)`);
+  // سقف کلیدها: ۲ ثانیهٔ شبیه‌سازی با دو انفجار — مجموع برداشت هر کلید ≤ سقفش
+  const perKey = new Map();
+  let total = 0;
+  for (let i = 0; i < ta.effectiveRps * 2; i++) {
+    const t = gov.take('TA', i % 2 ? 'B1' : 'B2');
+    if (!t) continue;
+    perKey.set(t.keyId, (perKey.get(t.keyId) || 0) + 1);
+    total++;
+  }
+  let capRespect = true;
+  for (const [id, a] of ta.allocation) if ((perKey.get(id) || 0) > a.n * 2) capRespect = false;
+  ok(capRespect, `سقف هر کلید در شبیه‌سازی ۲ ثانیه با ۲ انفجار رعایت شد (مجموع ${total})`);
+  gov.leave('B2');
+  ok(gov.share('TA') === ta.effectiveRps, 'بعد از پایان یک انفجار: سهم کامل برمی‌گردد');
+
+  // ۵) زنده: پذیرش sendBoc با قالب params:[boc] و stateInit/seqno=0
+  if (LIVE) {
+    console.log('— زنده: پذیرش sendBoc —');
+    const rpc = new RpcPool({
+      net: cfg.NETWORK,
+      endpoints: cfg.endpoints,
+      tonapiKeys: cfg.TONAPI_WS_KEYS,
+      toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === cfg.NETWORK) ? k.key : null)).filter(Boolean),
+    });
+    // برای این تست یک ولت موقت ۲۴ کلمه‌ای نو می‌سازیم (بدون موجودی؛ پیام stateInit/seqno=0)
+    const { generateMnemonic } = require('tonweb-mnemonic');
+    const mn = (await generateMnemonic(24)).join(' ');
+    const b4 = await createBuilder({ mnemonic: mn, version: 'v4R2', net: cfg.NETWORK });
+    const item = await b4.build({ destRaw: cfg.DEST.single, comment: 'selftest' }, 0);
+    const axios = require('axios');
+    const tcKey = cfg.TONCENTER_KEYS.find((k) => k.net === 'both' || k.net === cfg.NETWORK);
+    const r1 = await axios.post(cfg.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: [item.boc] }, { headers: { 'X-API-Key': tcKey.key, 'content-type': 'application/json' }, timeout: 15000, validateStatus: () => true });
+    console.log(`  Toncenter sendBoc(params:[boc]): status=${r1.status} error=${r1.data && r1.data.error ? JSON.stringify(r1.data.error).slice(0, 80) : '—'}`);
+    ok(r1.status === 200 && !(r1.data && r1.data.error), 'Toncenter قالب جدید را می‌پذیرد (200 بدون error)');
+    const taKey = cfg.TONAPI_KEYS[0].key;
+    const r2 = await axios.post(cfg.endpoints.tonapiSend, { boc: item.boc }, { headers: { authorization: 'Bearer ' + taKey, 'content-type': 'application/json' }, timeout: 15000, validateStatus: () => true });
+    console.log(`  TONAPI sendBoc: status=${r2.status}`);
+    ok(r2.status === 200, 'TONAPI پیام stateInit/seqno=0 را می‌پذیرد (200)');
+  }
+
+  console.log(fail === 0 ? '═══ همهٔ تست‌ها سبز ═══' : `═══ ${fail} مورد قرمز ═══`);
+  process.exit(fail === 0 ? 0 : 1);
+})().catch((e) => { console.error('[SELFTEST-ERR]', e); process.exit(2); });
