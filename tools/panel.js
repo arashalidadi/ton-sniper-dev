@@ -555,6 +555,20 @@ const server = http.createServer((req, res) => {
 
 const HOST = PANEL.host || '0.0.0.0';
 server.listen(PANEL.port, HOST, () => {
-  console.log(`پنل کنترل: http://${HOST}:${PANEL.port}${TOKEN ? '/?token=…' : ''}  (پورت ${PANEL.port})`);
+  // نشانی «قابل بازکردن» — نه 0.0.0.0؛ با توکن کامل تا کاربر مستقیم باز کند و صفحه خالی نبیند
+  let lanIp = '127.0.0.1';
+  try {
+    const os = require('os');
+    for (const [, list] of Object.entries(os.networkInterfaces())) {
+      for (const ni of list || []) {
+        if (ni.family === 'IPv4' && !ni.internal) { lanIp = ni.address; break; }
+      }
+      if (lanIp !== '127.0.0.1') break;
+    }
+  } catch (e) { /* پیش‌فرض localhost */ }
+  const full = `http://${lanIp}:${PANEL.port}/?token=${TOKEN || '(توکن خالی — بدون توکن باز می‌شود)'}`;
+  console.log('پنل کنترل آماده است — این نشانی را در مرورگر باز کنید:');
+  console.log(`  ${full}`);
+  console.log('  (همین نشانی کافی است؛ اگر فقط http://IP:PORT باز کنید صفحه «توکن لازم است» می‌بینید)');
   console.log('منبع: logs/status.json + tail لاگ + runtime/withdraw-jobs.json — فرمان‌ها با فایل به برنامه می‌رسند؛ صفر اثر روی مسیر داغ.');
 });

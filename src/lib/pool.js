@@ -95,11 +95,14 @@ class BocPool {
       if (this.logj) this.logj.write({ type: 'pool-error', tag: this.tag, err: String(e.message).slice(0, 140), ts: Date.now() });
     }
     // زمان‌بندی بعدی — سیلِ درخواست ممنوع:
+    // مهم: عقب‌نشینی خطا اول می‌آید. قبلاً «در حال پر شدن» اول بود و وقتی RPC خطا می‌داد
+    // (مثلاً 429)، پمپ هر ۳۰۰ms با خواندن seqno دوباره تلاش می‌کرد — ۱۵ استخر × ~۳
+    // درخواست در ثانیه = سیل درخواست‌های بی‌دلیل که خودش 429 بعدی می‌ساخت (طوفان واقعی).
     let delay;
-    if (this.items.length < this.target) delay = 300;                          // در حال پر شدن
-    else if (this.errStreak) delay = Math.min(30000, 2000 * this.errStreak);   // عقب‌نشینی روی خطا
-    else if (this.neverExpire) delay = 60000;                                  // پر + اکانت خاموش => ساکت
-    else delay = 5000;                                                         // پر + فعال => چک سبک (بازسازی ۴۰ثانیه‌ای از tickPeriodic)
+    if (this.errStreak) delay = Math.min(30000, 2000 * this.errStreak);   // عقب‌نشینی تصاعدی روی خطا
+    else if (this.items.length < this.target) delay = 300;                // در حال پر شدن
+    else if (this.neverExpire) delay = 60000;                             // پر + اکانت خاموش => ساکت
+    else delay = 5000;                                                    // پر + فعال => چک سبک (بازسازی ۴۸۰ثانیه‌ای از tickPeriodic)
     if (this.pumping) setTimeout(() => this._pump(), delay).unref();
   }
 

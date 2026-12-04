@@ -101,13 +101,20 @@ class RpcPool {
   }
 
   /**
-   * seqno اکانت؛ اکانت نابود/ناموجود => 0 (پاسخ بدون stack = واقعاً صفر).
-   * خطای شبکه/سرویس => throw — صفرِ جعلی هرگز برنمی‌گردد (BOC اشتباه ساخته نشود).
+   * seqno اکانت؛ اکانت نابود/ناموجود/راه‌اندازی‌نشده (uninit) => 0.
+   * اثبات‌شده با تست واقعی (2026-12-05، testnet): روی حساب uninit/نابود، runGetMethod
+   * با exit_code=-13 برمی‌گردد ولی stack یک «عددِ آشغال» ثابت (0x14c97) دارد که نه seqno است
+   * و نه هیچ معنایی دارد. اگر همان عدد خوانده می‌شد (باگ واقعی که شلیک‌ها را 406/500 کرد)،
+   * استخر با seqno غلط پر می‌شد و هیچ شلیکی پذیرفته نمی‌شد. پس قانون:
+   *   • exit_code != 0  → حساب فعال نیست → seqno=0 (پیام با stateInit — همزمان deploy+برداشت)
+   *   • stack خالی      → seqno=0
+   * خطای شبکه/سرویس => throw — صفرِ جعلی از خطا هرگز برنمی‌گردد (BOC اشتباه ساخته نشود).
    */
   async seqno(addr) {
     // قالب درست: params شیء است — آرایه پاسخ 422 «params must contain an object» می‌دهد
     const res = await this._tc('runGetMethod', { address: addr, method: 'seqno', stack: [] });
     if (!res || !res.stack || !res.stack.length) return 0;
+    if (res.exit_code !== 0) return 0; // uninit/نابود — عدد stack در این حالت آشغال است، نه seqno
     const cell = res.stack[0] && res.stack[0][1];
     if (cell === undefined || cell === null) return 0;
     const hex = typeof cell === 'string' ? cell : (cell.bytes || '');

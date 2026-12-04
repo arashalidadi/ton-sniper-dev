@@ -367,7 +367,7 @@ class WithdrawManager {
         let item;
         if (ctx.kind === 'tonweb') {
           const body = job.kind === 'jetton'
-            ? jettonBodyTonWeb({ queryId, amount: TonWeb.utils.toNano(String(job.amount)), toAddr: destRaw, respAddr: destRaw, forwardTon, comment })
+            ? jettonBodyTonWeb({ queryId, amount: job.amount, toAddr: destRaw, respAddr: destRaw, forwardTon, comment }) // مقدار خام توکن — نه toNano (toNano ×۱e9 غلط می‌کرد)
             : nftBodyTonWeb({ queryId, newOwner: destRaw, respAddr: destRaw, forwardTon, comment });
           const q = ctx.wallet.methods.transfer({
             secretKey: ctx.keyPair.secretKey,
@@ -566,6 +566,7 @@ class WithdrawManager {
     } catch (e) {
       // قالب درست jsonRPC: params شیء — آرایه 422 «params must contain an object» می‌دهد
       const res = await this.rpc._tc('runGetMethod', { address: addr, method: 'get_balance', stack: [] });
+      if (!res || res.exit_code !== 0) return { bal: 0, via: 'toncenter' }; // حساب uninit/نابود => موجودی صفر (عدد stack در این حالت آشغال است)
       const cell = res && res.stack && res.stack[0] && res.stack[0][1];
       const hex = typeof cell === 'string' ? cell : (cell && (cell.bytes || cell.hex)) || '0x0';
       let n = 0;

@@ -1,0 +1,2475 @@
+# تاریخچهٔ خام گفتگوهای پروژه — chat-history-infoforapplastdays.txt
+
+> این فایل عیناً از گفتگوهای واقعی کاربر با مدل‌ها در طول یک ماه توسعه آورده شده؛
+> فقط کلیدهای API و سیدهای ولت با [KEY-REDACTED]/[SEED-REDACTED] پوشانده شده‌اند — متنِ حرف‌های کاربر دست‌نخورده است.
+> تاریخ نقل: 2026-12-04 — فایل اصلی در سرور: infoforapplastdays.txt
+
+---
+
+به رسیل تویزیاد می‌دم که به پروژه اضافه کنی و تیکمونش کنی. این دفعه، اصلاً قبلاً خودم یه سری کدهای دستی رو نوشتم، Node.js، که اون ولت‌هایی که ارزها و توکن‌ها رو بلاکچین تون می‌اومد. البته من روی چند تا بلاکچین، می‌خوام ولت‌های مختلف می‌خوام بنویسم، ولی الان روی تون، نزدیکی 40 تا ولت هست، حالا از پنج تا شروع می‌کنیم، با پنج تاش کار رو انجام می‌دیم و بعد توضیحش رو می‌دم. اولین که اون ولت‌ها رو مثلاً قبلاً که برنامه نوشته بودم اینجور بود که وقتی یه ارزی میاد، قبلاً اینجور بود که از یک سایتی مثل تون API، API گرفته بودم، چون تنها سایتی بود که گذاشته بودم که پشت سرم دیگه درخواست برداشت رو به ولتام فرستاد، واسه این که سری‌های دیگه، سری دیگه هم وقتی که ببینم این ارز میاد داخل ولت میان که برداشتش کنم و بات می‌ذارن. من این بات‌هایی که گذاشته بودم درخواست رو می‌فرستاد، چند پشت سرم دیگه، ولی الان تغییرش دادم. الان گذاشتم، چون کسی دیگه ولت زیاد نمیاد و این که داخل ولتام اینجور بود که باید یه سری مقدار توکن‌های دیگه می‌گذاشتی، وقتی توکن مقدار زیادی تو ولتام بود و هرچی بیشتر داخلش توکن بود، کسایی شخصیتی دیگه می‌اومدن چیز می‌زدن رو ولتا، تراکنش می‌زدن که اینا رو برداش کنن. این خودش باعث می‌شد که از جاهای دیگه ارز تون وارد بشه یا توکن‌های دیگه وارد بشه به این ولتام. و کاری که من کرده بودم این پشت سرم دیگه این درخواست‌ها رو می‌فرستاد، ولی حالا باید تست کنیم. این که سایت دیگه هم استفاده کرده بودم واسه Tun Center، KPI برداشت رو می‌دادن، مثلاً اون درخواست‌های زیادی می‌دادن، ولی به هر حال چند تا درخواست تون API باعث می‌شد سریع‌تر برداشت بشه. یعنی این سایتی چون سرعتش بالاتر بوده، نمی‌دونم سرورهای قوی‌تری داشته، Tun API Dot IO بود فکر کنم سایتش. حالا API ده تا درخواست در ثانیهش رو من قبلاً خریدم، در حدود 9 دلار فکر کنم. دیگه اون رو نخریدم، گذاشتم حالت عادی که از چند API رایگان که مثلاً سایت‌هایی مثل Tun Viewer یا اینا استفاده می‌کنم و اینجوری هم بایستادم که از یه API Tun API، از یه در واقع API رایگانش، که اون ولت رو چک می‌کنه، وقتی که ارز وارد می‌شه، همون لحظه یه چیزی میاد، یعنی یه وب‌ساکتی وصل می‌شه که این وارد شده. حالا باید این رو تست کنیم که ببینیم زودتر چون قراره باتای دیگه هم گذاشته بشه، این طریق برنامه‌ریزیش رو باید چک بکنیم که بتونیم در لحظه درخواست زیاد بفرستیم این کار رو بکنیم یا این که همون‌جوری از اون APIش استفاده کنیم که چک کنه وقتی وارد می‌خواد بشه ارزی، وارد می‌خواد بشه ارزی، اون لحظه پیام بیاد که اون لحظه چک بشه، ساکت چک بشه که ارز وارد شده و برداشته بشه. اینجور، چون قرار باتای دیگه هم گذاشته باشن بیان روی این ولتا یا این‌که مثلاً درخواست‌های زیاد بفرستیم. این رو باید از نظر منطقی سرچ کنیم و بدونیم چجوریه. یا API دیگه رو چک کنیم. کل منطقش، اصلی‌ترینش همینه که این درخواست‌هایی که برداشت رو ما سریع‌تر از بقیه انجام بدیم. و وقتی ما داریم توکن‌های زیادی روی ولتی که همه دارن و می‌تونن برداشت انجام بدن، همه سیدهایش رو خیلی‌ها دارن و می‌تونن برداشت کنن. این رو باید بذاریم برای این‌که چک کنیم که سریع‌تر ولت خودم یه سری کدها نوشتم که قبلاً روش انجام می‌دادم و جواب می‌دادن. اون کدها رو هم می‌تونیم به مدل بدیم که چکش کنه، بر اساس اونا انجام بده. و یک سری تست‌های دیگه‌ای که رو API باید انجام بشه دیگه چند تا بات رو بذاریم چک کنیم ببینیم کدومش زودتر انجام می‌شه، کدومش برنده می‌شه، برنامه‌های مختلف رو یعنی بنویسیم باتا بیاریم بنویسیم ببینیم کدومش سریع‌تر انجام می‌ده که زودتر انجام می‌ده. اینم مدلی باید انجام بدیم، قبل این‌که یکی‌ش رو انتخاب کنیم. و این اصلی‌ترین کارمون هستش. خودم هم که یه سری کدها رو نوشتم، از اونا هم می‌تونه استفاده کنه. و باید یه جستجوی دیگه انجام بده که APIیی که رو تون برداشته رو انجام می‌دن رو بلاکچین تون، این کار رو انجام بده. اونا رو بیاره و تست رو انجام بده، اونی که زودتر از همه انجام می‌ده، و اون APIیی که زودتر از همه می‌تونه برداشت انجام بده، چندین بات بنویسیم و اونی که زودتر از همه انجام می‌ده و برنده می‌شه، درصدهای بیشتری رو، اونو به عنوان کارمون قرار بدیم. به عنوان بات اصلی در نظر بگیریم که برای این برنامه استفاده کنیم. بعد چیزی که در نظر داریم اینه که چندین ایجنت هم لازم دارم که مثلاً بین این ولتاها مثلاً تراکنش انجام بدن. دیگه مثلاً خودشون برن تراکنش انجام بدن روی ولتا، یا مثلاً برای یه سری ارز رو از یه جایی انتقال بدن توی ولت دیگه‌ای، از اونجا برداشت کنن. یه سری‌های اوتوماتیکش، اینا اینجوری هم لازم دارم. یه سری بات هم که فقط این کارهای برداشت رو انجام بدن که وقتی یه ارزی وارد می‌شه تو اون ولتا، سریع‌ترین صورت برداشت رو انجام بده. و چیز دیگه‌ای که می‌خواستم یه سیستمی درست کنم که این یه سیستمی باشه که وقتی ارزها وارد ولتا می‌شن، 50 درصدش رو به عنوان اون کسایی که مثلاً یک تراکنش روی ولتا انجام می‌دن، مقدار خیلی کم مثلاً یک صدم‌ام رو انجام می‌دن و مثلاً یه کامنتی می‌ذارن، فلان کامنت رو براشون مشخص بکنیم. یه سیستمی برای تبلیغات درست کنم که یا مثلاً یک بات تلگرامی، یه منی اپ تلگرامی که نشون بده، چون منی اپ تلگرامی برای این تبلیغاتش یه منی اپی به عنوانی برنامه درست کنم که اون بره مثلاً این ولتاها رو نشون بده یا هرجوری ایدهی خاصی که مثلاً یه لیدربورد بیاره داخل اون منی اپ. اون پروژه منی اپ هم مثلاً جدا باشه براش که مثلاً اون منی اپ هم بخواد یه برنامه جداگانه باشه، یا پروژهی جداگانه یا زیرشاخهی از این پروژه باشه که همهی داده‌ها رو داشته باشه، که بدونیم مثلاً فلان شخصها روی این ولتها مثلاً تراکنش که انجام داده باشن و یه کامنت با تراکنش با یه کامنتی انجام داده باشن، براشون از مقدار ارزهایی که مثلاً در روز میاد داخل اون ولت، یک مقدار به عنوان پاداش تون، چیز بهشون، توی منی اپ بهشون اختصاص بده، و ولتی که خودشون می‌گن وارد بشه و آدرسی که خودشون می‌دن وارد بشه. یه منی اپ هم باشه اینجوری، که بشه یه چیز دوطرفه ایجاد بشه که کسایی که میان این ولتها رو میان چک می‌کنن و سیدش رو برمی‌دارن یا هرجوری که بشه این افراد مثلاً اطمینان پیدا کنن که وقتی بیان وارد خوده ولتها، یه مقدار خیلی کم، در حد یک صدم یک دهام تراکنش انجام بدن روی ولتها، یه سود خوبی می‌تونه گیرشون بیاد روزانه، از شانسی که دارن. یا هر کی یه لیدربورد داشته باشه، هر شخصی که بیشتر تراکنش انجام بده، براش بیشتر از این پاداشی، از این ارزهایی که تو ولتها میاد، بیشتر بهش پاداش بده. می‌خوام مثلاً در روز مثلاً تو این پنج تا ولت ده تون میاد، مثلاً پنج تاش رو به عنوان هدیه به اون اشخاصی که اون روز تراکنش انجام دادن روی این ولتها مثلاً یا یه تراکنش انجام دادن و با یه کامنت خاصی روی این ولتها مثلاً ارسال شده،ببین داشتم توضیح میدادم وسطش فهمیدم که از دقیقه بیشتر نمیشه صدا ضبطکرد مثل اینکه صحبتام رو هم خوب متنش رو ننوشته هر کجاش متوجه نشدی بگو دوباره توضیح بدم ..و ادامه متن و صحبتام رو هم بفرستم ..
+
+ببینید دارایی‌هایی که پشتیبانی می‌شه تون هست، جتون‌ها هستند، NFTها. همه اینا پشتیبانی می‌شه. بعد تون فعلاً هستش، ولی می‌شه در کنارش سولانا، اتریوم، قبل‌تر ترون، اول ترون اضافه کن. بعد دیگه امکانات می‌ذاریم که سولانا، اتریوم رو بعداً اضافه می‌کنیم. حالا تون رو اضافه می‌کنیم، چون می‌خوام الان ولت‌ها رو چند تا از ولت‌ها رو راه‌اندازی کنم. فعلاً اون کدی که خودم دارم رو بیارم تو سیستم و اون کد رو ارتقاش بدم، بهترش کنم، API رو بگیرم، API همون ده تا درخواست در ثانیه رو اجرا کنم و چند تا ولت تحویلی رو راه بندازیم. مهمه همون اول کار این ولت‌ها رو راه بندازم و هر به مرور زمان همین‌جور یه برنچ ایجاد کنم و هی امکانات بهش اضافه کنم و همین‌جور بیارم تو سیستم اضافهش کنم. ولی این که الان سیستم رو راه‌اندازی کنم، بتونم از همین الان این تون‌ها وارد ولت‌ها بشن برام خوبه، یعنی سریع‌تر و بعد برم سراغ مینی اپا. مینی اپا و بقیه چیزا. فعلاً همین تون اضافه بشه. اینی که من دارم، مثلاً الان در حال حاضر اینی که هر تونی وارد ولت‌ها می‌شه رو برداشت کنه. می‌خوام مثلاً کدهای دیگه هم که نوشتم اینی که جتونی بیاد، سریع اون قسمت از کد بره، کد اون جتونی که وارد شده رو مثلاً اجرا کنه و جتون‌ها رو برداشت کنه. یا که کلاً اصلاً جلوش رو بگیره، نمی‌خواد حالا برداشت کنه. حالا اونجاهاش رو توضیح می‌دم. ولی این کدهایی که داریم رو، مثلاً این سه‌تاش برای برداشت جتون‌ها هست، یکی برای برداشت NFTه، یکی‌اش برای برداشت تونهاست. فقط در حال حاضر می‌خوام اون تونها رو بردارم، چون تو ولت‌ها میام یه سری جتون‌ها واریز می‌کنم که هست تو ولت‌ها. و بقیه میان اون ولت‌ها تراکنش رو انجام می‌دن و این یه پاداشی، هیچ شخصی تون مثلاً بیاد دو تون یا یک تون واریز کنه، هیچ شخصی نیست. از طرف یه سری ولت‌های ناشناس واریز می‌شه که من می‌تونم اینا رو به صورت پاداش حتی به اونایی که مثلاً اگر در روز ده نفر، بیست نفر بیان یک کامنت خاصی، تراکنش خیلی کوچیک انجام بدن، اون ولت‌ها، اون ولت‌ها من حداقل مثلاً پنج تون یا داخل اون چند تا ولت، براشون حداقل دو و نیم بار تون و واریز، یعنی هیچ کس نیست که بخواد بیاد تونی وارد کنه به اون ولت‌ها و من بخوام برداشتش کنم. هیچ شخصی اینجوری نیست. یعنی اگر شخصی هم چیز داشته باشه که این با همون ولتی که مثلاً یک تون واریز کرده، مثلاً بگم اگر شخصی هم این شکایتی داره بنویسه مثلاً Come back my Ton. این رو تو کامنت بنویسه سیستم خودش اون یک تونی که واریز کرده رو برگردونه. مثلاً مقدارهای زیر یک دهم رو، زیر یک دهم رو اگر مثلاً فعلاً مقدار، حتی یک دهم رو واریز کرده باشه، این کامنت رو بنویسه، اون سیستم خودش یک دهم رو برگردونه به اون یک باری که مثلاً واریز کرده، برگردونه به اون شخصی که شکایت داره. وگرنه همه این تونهایی که من می‌گم تو این ولتها، از طرف یک سری ولتها با آدرسهای خاصی، که حالا متفاوت هم هستن، واریز می‌شه و هیچ شخص حقیقی نیست که شکایت داشته باشه. طی این چند مدتی، هفت، هشت ماه، یک سالی که بوده، حتی یک شخص نبودی که چیز داشته باشه، شکایتی داشته باشه. پروژه مینی اپ هم می‌خوام همین‌جوری یک ریپازیتوری جداگانه باشه یا وصل بشه به این سیستم. ایجنت می‌تونم، می‌خوام این سیستم داشته باشی، چندین ایجنت با کارهای مختلف، اینجوری که هست و مثلاً بره در موقعش یه سری انجام بده. الان در حال حاضر اون کدها هستش که خودم نوشتم و اون کدها رو ارتقا بدم که در کمترین حالت، اینم تشریف دادیم که مثلاً الان تا واریز می‌شه، برداشت بشه. یعنی بالانس الان من اینجوری نیست که بالانس زیاد بشه. قبل از این که بالانس هم اضافه بشه، زیادتر بشه، یعنی مقدار تون تو بالانس بیاد، یک API می‌خونه که داره به این تون واریز شده از شبکه، به بلاکچین و قبل از این که بالانس زیادتر بشه داره درخواستی برداشت می‌ده تا برداشت بشه. همین کدها رو در ابتدا یه ارتقاش بدیم با سیستم و به‌روزش کنیم تا بعد بریم سراغ بقیه. الان من تا چهارمش رو گفتم، مینی اپ هم که توی ریپازیتوری می‌تونیم بعد اضافه کنیم و اونم ارتقا بدیم و بیاریم در کنار سیستم. سیستم ریوارد دقیقاً چه فرمولی داره؟ سیستم ریوارد اینجوریه که هر تراکنش کوچیکی که باشه مقدار تون یا NFT یا جتون، اون مقدارش رو محاسبه می‌کنیم و نصف اون مقدار که در بیست و چهار ساعت وارد شده، به اون مقدار تعداد افراد، نصف این مبالغ واریز می‌شه. و می‌تونیم مثلاً یک لیدربرد، حالا هر شخصی هم که بیشتر تراکنش، تعداد بیشتری تراکنش انجام داده باشه، برای اون یک لیدربردی تو مینی اپ یا هم تو خود سیستم من بیاریم فعلاً برای خودم نشون داده بشه و بعداً برای تو مینی اپ هم می‌شه نمایشش داد. فعلاً توی داشبوردی که داریم، می‌تونیم بعداً این امکاناتی تو داشبورد رو، یه سریاش رو ببریم تو مینی اپ که به اشخاص نشون داده بشه. ولی داشبورد فعلاً برای این که این کارها رو انجام بدیم، برای خودمونه، بعداً مثلاً می‌تونیم مینی اپ روش اضافه کنیم. ولت باز به شرایط هم بهت گفتم که همون تراکنشه و هرچی تراکنشها تعدادش بیشتر باشه و مثلاً تراکنش هم بدیم یک صدم تون باشه مثلاً یک صدم، هیچ چیزی نیست، صفره. و اون شخص فقط می‌تونه بدون هیچ‌چی، یه پاداشی در روز بگیره. یعنی ده نفر هم که تراکنش انجام داده باشن، ده تا یک صدم، اگر یک تون وارد داشته باشن، نیم تون هم به همه اشخاص، یعنی بیشتر از اون مقدار تراکنشها که بیشتر از یک تون حداقل، اگر ده تا باشن، نزدیک پنج، شش تون. یعنی فقط سوده برای اون اشخاص، سود خالیه. هر کسی که بیاد یک تراکنش کوچیکی انجام بده با یک کامنت خاصی که اون کامنت رو مشخص می‌کنیم. حالا فعلاً تبلیغات رو می‌تونیم تو یعنی این اپ به تلگرام و تمام شبکههای اجتماعی یه ریپازیتوری باشه که شبکههای اجتماعی تو بروزر وصل بشه به این، مثلاً تو کانالهای تلگرام، تو گروههای تلگرام میاینا، یه کانال هم ایجاد بکنیم براش که این توضیحات داخلش بدیم و پستهای ایجنتمون پست بذاره داخلش و مدیریتش کنه یکی از این ایجنتها. و ایجنتهای دیگه هم برای کانالهای شبکههای اجتماعی مثل توییتر و ریدیت و تلگرام و اینستاگرام که نه حالا توییتر اینایی که بیشتر تو شبکههای ارزییتر هست پست بذاریم و تبلیغ این شبکه رو. این یه طور بازی هست، بازی هست که هیچ شخصی این وسط قرار نیست بازی کنه، همه برنده هستن. همه برنده هستن، هیچ شخصی. حتی یک سیستمی بذاریم که هر شخصی این وسط یک کامنت خاصی بذاره، سیستم مثلاً اون اوتوماتیک برایش مقداری که اگر به اشتباه واریز کرده تو این ولتها، برایش برگردونه. چون خیلی چیز داشتیم نسبت به این دارم می‌گم. ریواردها روزانه، هر مقداری که وارد بشه، روزانه هر کسی که، هر کسی که تراکنش انجام داده ویژگی شرایطی باشه که برایش پرداخت بشه، به مقدار تعداد تراکنشهایی که انجام داده، از اون درصد می‌گیره. ببینید ولتها هیچ چیزی ندارن، ولتهایی که در اختیار همه می‌تونه باش..ببین اون کد هایی من نوشتم به زبان نود جی اس هست میخوام هر زبان برنامه نویسی که سرعت بالاتری داشته باشد و برای ایجاد همچین محیطی مناسب باشد بکار بگیرم میتونسم با همون نکست و نودجی اس بریم و بعد میتونیم یه پروژه خوب ایجاد شد که کارمون تا یه حدی رفت که تونستیم جوانب مختلف پروژه رو بسنجیم ببینیم میتونیم با همین پیش بریم یا بعد میتونس از زبان دیگه استفاده کنیم درون پروژه یا تبدیل کنیم پروژه رو به یک زبان دیگه ..سرعت و کارایی مهمه وقتی پروژه ایجاد بشه و کار راه اندازی بشه بعد اون هوش اصلی پروژه که یک ایجنت یا مغز اثلی هست که یه مدل قویه میتونه خودش بفهمه باید برای پروژه چه کارهایی بکنم ..مهم همین پایه های پوژه هست و کار رو راه اندازی کنیم که مغز اصلی کار رو بفهمه
+
+می‌خوام یک ایجنت مغز اصلی، نمی‌دونم پروژه Obidian، همچین چیزی، پروژه‌ای که مغز اصلی پروژه باشه و همه‌چیز پروژه و اون کار اصلیه، کارهای اصلی رو بدونه که من بتونم یک ایجنتی، هر بار یک ایجنتی دلخواهی اضافه کنم که مثلا بره همچین کاری رو انجام بده. مثلا وقتی یک سری جتون‌ها رو از جای دیگه به ولت‌ها واریز کنه یا از اون ولت به ولتای دیگه منتقل کنه. برای یه سری کارها یک ایجنتی بذارم که وظایفش مشخص کنم و هر لحظه بتونم یک ایجنتی که خودم بخوام، نه هر لحظه، یعنی اولای پروژه، مثلا یه خوردهی گذشته، یک ایجنت دیگه اضافه کنم و یه سری کارها رو بهش محول کنم. و همچنین که پس اون شبکه‌های اجتماعی هم خیلی مهمه که من این اصل پروژه رو که دارم، یک بک‌اند و یک داشبوردی دارم، بتونم یه سری چیزها رو بهم نشون بده و این داشبورد رو کامل‌تر کنم و بعد برم یه مینی اپی بیارم و این داده‌ها رو اونجا نمایش بدم و یک مینی اپی که برای برقیه باشه و یه سری داده‌های این داشبورد رو اونجا بتونم نمایش بدم و ولت‌ها رو مثلا داخلش نمایش بدم و خیلی چیز دیگه امکانات بهش اضافه کنم و این‌که مثلا این داشبورد و این اطلاعاتی که اینجا دارم ولت‌ها رو، چه کسایی واریز کردن، چه کسایی ریوارد در انجام میشه، یا مثلا به گروه تلگرامی وصلش کنم، یک ربات اضافه کنم که به گروه اطلاعات بده و این‌که شبکه‌های اجتماعی هم مثلا برای تبلیغاتش، تبلیغات مثلا که اضافه بشن به این ولت‌ها و افراد توی این بازی شرکت کنن، تبلیغات انجام بشه تو ردیت، توییتر، پست گذاشته بشه، اوتومات در روز در ردیت و نمی‌دونم توییتر و هر شبکه اجتماعی که می‌دونیم برای ارزهای دیجیتال اونجا محیط مناسبی بیشتر هست. حالا همه‌شون باشن. یک repository می‌خوام که این کار رو انجام بده و به پروژه اضافهش کنم که اوتومات بتونه این کارها رو تبلیغات رو انجام بده برای همین کار.
+
+ببین، حالا یک سری کدهایی که دارم، خودم ازش استفاده می‌کردم و برایت بفرستم یا که اونا دلیل بشه و اون منطقه است. منطق که نیست، یه سری کدهایی که باید قوی‌تر بشه. ببین مثلاً وقتی تون داخلی ولت میاد، یه جایی هفت ثانیه طول می‌کشه تا از زمانی که واردش می‌شه، یعنی اون تایمی که به ثانیه می‌خوره واردش، تا برداشتش هفت ثانیه طول می‌کشه. من می‌خواستم این تایمی که مثلاً از یه ولت دیگه منتقل می‌شه تا اونجا، اون ولت، زودترین API یا هر مدلی که بشه تشخیص داد که الان یعنی زمانی که اون پردازش انجام می‌شه، حالا نمی‌دونم با استفاده از پیام‌های داخلی بلاکچین می‌شه تشخیص داد. این که وقتی به این ولت‌هایی که من دارم، از یه ولت دیگهی، یعنی بلاک‌ها رو بخونیم یا هر طریق دیگهی که باید سرچ بشه، یعنی الان تو لازم نیست، همون پروژه باید سرچ کنه این رو بدوله. کد من، کدهایی که نوشتم اینه که الان یه API به websocket وصل می‌شه و اون websocket می‌گی که مثلاً داخل این ولت وارد شده. یعنی پیام میاد که، یعنی بالانس رو چک نمی‌کنه، قبل از این‌که بالانس اضافه بشه، داره پیام رو برای اون ولت می‌خونه که مثلاً یه واریزی انجام شده. حالا من می‌خوام ببینم اگر چیزی باشه که از قبل‌ترش، یعنی وقتی که از یه ولت دیگهی می‌خواد وارد بشه به این ولت، زمانی که اون تراکنش اون ولت داره ثبت می‌شه برای ارسال، همون لحظه بخونه. تا این زمانی که می‌ره که پیام بره تو بلاکچین و از اونجا وارد بشه به ولت‌های من، یکی از این ولت‌های من، حالا من دارم اینجوری می‌خونم که این ولت‌های خودم رو چک می‌کنم و واریزی به این ولت‌ها رو، یعنی پیام دارن، حالا APIش رو نمی‌دونم دقیقاً، تو ذهن ندارم که بهت بگم. می‌خوام این تکنولوژی رو، اگر بفهمی دقیقاً منظورم چیه، به جای این‌که اون یه API باشه که مثلاً این کارت ولت من رو چک بکنه که زمانی که هر دارهی تراکنشی انجام می‌شه، یکی از ولت‌های من باشه، یعنی زودتر از هر چیزی تشخیص بده. و بعد اون ارسال تون یا توکن‌ها به این ولت، از هر ولتی دیگهی که باشه، اون تراکنش‌ها رو بخونه و یکی از ولت‌های من باشه، نه خیلی قبل‌تر از این‌که وارد، یعنی شاید یک دقیقه، سی ثانیه قبل‌تر می‌شه که قبل از این‌که اون ولت کل بلاکچین رو اگر بخونه، نمی‌دونم الان کار عقلانیه باشه، به هر طریق باید این راه حل رو پیدا کنیم، یا این‌که حالا از همین API که من نوشتم بدونیم که زودترین داره انجام می‌شه و هیچ روبات دیگهی نمی‌تونه زودتر از این انجام بده، همین کاره. چون من الان طریقه API که برنامهی که نوشتم اینجوریه که با استفاده از یه eventی که برای این ولت‌ها اتفاق می‌افته، برای هر ولتی که event اتفاق می‌افته، واریزی یا event می‌شه، حالا واریز یا هر چیزی، سریع می‌خونه، اون event رو با websocket چک می‌کنه و اگر event بیاد، تغییر بکنه، می‌گه واریز انجام شده، ولی شروع می‌کنه، یعنی حتی واریز هم شاید نباشه، یه event دیگهی باشه، event دیگهی باشه، ولی این به عنوان واریز می‌بینه و حالا کدام رو باید در اختیار بذارم؟ اون تحلیل کده و اون استراتژیی که برای کد باید بنویسیم و منظور اون استراتژی کلاً همیه. این‌که eventها رو برای این ولت‌ها بخون، چک بکنم، یا که قبل‌ترش، الان این به این شکله. و برام هم جواب می‌ده. من الان کدایی بودی که event رو می‌خونه و با websocket و تا eventی اتفاق بیفته شروع می‌کنه. این تراکنش رو با تعداد بالا انجام می‌ده، یعنی کامنت با کامنت‌های مختلف تراکنش‌ها رو با تعداد بالا انجام می‌ده که فرصت، یعنی شانس بالاتری داشته باشه برای برداشتن این تون‌ها از کیف ولت‌هایی که دارم. حالا استراتژی دیگهی می‌تونه باشه که قبل‌تر یه جوری بخونیم که تو بلاکچین رو بخونه و این رو باید دیگه مثلاً یه چیزی بنویسی که این استراتژی رو اون مدل تحقیق کنه و بدونه دقیقاً قدرترینش چیه و این هدف منه که کلاً از این کد دارم، مهم‌ترین هدفه. این اصل کدها باید باشه، اصل اون پروژه باید باشه که سریع‌ترین زمان تعداد بالای تراکنش من با تعداد بالای تراکنش، این شانس رو از بقیه بات‌ها می‌گیرم که بخوان برداشت رو از ولت من انجام بدن و خودم زودترین از ولتام برداشت رو انجام بدم. حالا اگر استراتژی قوی‌تری بتونه مدلها تشخیص بدن که مثلاً این‌که این ولت‌های من آدرساش درنزد داشته باشن و هر کل تراکنش توی شبکه داره اتفاق می‌افته، یکی از ولت‌های من باشه، چون خودم قبلاً تحقیق کردم، یکی از ولت‌های من باشه تشخیص بده و خیلی زودتر تشخیص بده که یه eventی، یه تراکنشی برای این ولت اتفاق افتاده و شروع می‌کنه تراکنش‌ها رو با تعداد بالا انجام می‌ده و اینجوری هم نیست که مقدار خاصی رو، یعنی حالا کدها رو باید ببینی دقیقاً. منظور از این کد وقتی یه چیزی باشه که الان تشخیص... الان بذاری داخل پروژه که این کدها رو به شکلی مختلف نوشتم کد رو، ولی اصلش همیه. حالا اون استراتژی مدلی می‌خواهد باشه که اصل این موضوع رو برداشت سریع‌ترین، سریع‌ترین برداشت از ولت‌ها هست با شانس بالا که هیچ شخص دیگهی و هیچ چیزی نتونه از ولت‌های من برداشت رو انجام بده. من سریع‌ترین باشه. این رو تو پروژه اضافه کنی که برای این حالا از کدهایی که من خودم نوشتم، برای چیزهایی که خودش تغییر کنه یا من در اختیارش بذارم API با چیزهای مختلف که این رو به قوی‌ترین صورت بنویسه. یعنی خیلی قوی قوی باشه و بین چند تا کد مختلف و استراتژی مختلف تست بکنه که قوی‌ترینش رو انتخاب کنه. این مهم‌ترینش. حالا نمی‌دونم کدها رو می‌خوای؟ تو همینChat در اختیار بذارم که اونم یا کدها رو اونجا به یه جایی بنویسی که من آدرس کدها رو به مدل بدم که یا این‌که الان من چون پروژه تو کدهایی که نوشتم چند نوع مختلف هست، به چند روش مختلف کدها رو نوشتم و نمی‌دونم به خودت بدم که بخونی، چون تعداد مثلاً هفت-هشت تا کد مختلف هست یا این‌که اونجا به مدل بگم که اینها هستش و این کد مثلاً برای برداشتن توکن‌هاست، این کد برای برداشتن تون هست، زودترین این به یه روششه از، اون یکی به یه روش دیگه. این تو پروژه قرار بدی که مدل تشخیص بده، من آدرس کدها رو بهش بدم یا این‌که به خودت بگمش. و چیزهای دیگه‌ای هم مونده ازم سوال بپرسی جواب بدم.
+
+const TonWeb = require('tonweb');
+const { mnemonicToKeyPair } = require('tonweb-mnemonic');
+const WebSocket = require('ws');
+var axios = require("axios").default;
+
+const wallets = [
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     ];
+
+ 
+const RAddresses = [
+    "UQCiXAo2_cwlkpX-jAjcVABbU2wOyvbk-xqx48Om05Qm9aMe",
+    "UQBo-z_RA1usuyBUicNc6B_odnYERspOc_MC29_pYF6ZXbnf",
+    "UQDf2Nb0tGF5qyHYYLrLxFvyg4hlQI3J1yBhRt7yUf6aGqiL",
+    "UQBl7YUmndbV0HD5LYQYJbiyTuh-zPut9Pm2EKgvFWpMCtMW",
+    "UQBv_Z6sxGQ6TOnEuFsm-QExNboeMP97GmVW1IFNKsX_0cWb",
+    "UQBKpgtRpeZU1RQLrR1JVpYADob1PuAgwl2KOHBejWrh5pDo",
+]; 
+
+
+
+let ws; // WebSocket instance globally defined
+const getWalletAddress = async (mnemonic) => {
+    const key = await mnemonicToKeyPair(mnemonic.split(" "));
+    const tonweb = new TonWeb(new TonWeb.HttpProvider("[https://toncenter.com/api/v2/jsonRPC](https://toncenter.com/api/v2/jsonRPC)",
+        { apiKey: "[KEY-REDACTED]" }
+    ));
+    const WalletClass = tonweb.wallet.all["v4R2"];
+    const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+    const walletAddress = await wallet.getAddress();
+    console.log("Wallet Address  : " + walletAddress.toString(false, false, false));
+    return { wallet, walletAddress: walletAddress.toString(false, false, false), secretKey: key.secretKey };
+};
+const API_KEYS = [
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+];
+let apiKeyIndex = 0;
+let toncenterPayloadCounter = 10000;
+let seqno = 0;
+const connectWebSocket = (walletInfos, params) => {
+    return new Promise((resolve, reject) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            console.log("Closing existing WebSocket connection");
+            ws.close();
+        }
+
+        ws = new WebSocket('wss\://tonapi.io/v2/websocket', {
+            headers: {
+                Authorization: 'Bearer [KEY-REDACTED]',
+            },
+        });
+
+        ws.on('open', () => {
+            console.log('WebSocket connection established');
+            const subscribeMessage = {
+                id: 1,
+                jsonrpc: "2.0",
+                method: "subscribe_account",
+                params: params, // استفاده از آدرس‌های ورودی
+              };
+            ws.send(JSON.stringify(subscribeMessage));
+        });
+
+        ws.on('message', async (data) => {
+            const message = JSON.parse(data);
+            console.log('Received message:', message);
+
+            if (message.method === 'account_transaction'){
+                const accountaddr = message.params.account_id.toString();     
+                for (const info of walletInfos) {
+                    if (accountaddr===info.walletAddress) {  // بررسی وجود در Set
+                        console.log(info.walletAddress);
+                        ws.close();
+                        resolve({ wallet: info.wallet, secretKey: info.secretKey });
+                        return; // خروج فوری پس از پیدا کردن تطابق
+                    }
+                }
+            }
+        });
+
+        ws.on('error', (error) => {
+            ws.close();
+            // تلاش برای اتصال مجدد در صورت بروز خطا
+            reject(new Error('WebSocket Error unexpectedly'));
+        });
+
+        ws.on('close', () => {
+            reject(new Error('WebSocket closed unexpectedly'));
+        });
+    });
+};
+
+const updateSeqno = async (wallet) => {
+    try {
+        seqno = await wallet.methods.seqno().call() || 0
+    } catch (e) {
+           console.log("Failed to update seqno");
+    }
+};
+
+const TonapiRequest = (boc) => {
+    const currentKey = API_KEYS[apiKeyIndex % API_KEYS.length]; // چرخش در API Key ها
+    apiKeyIndex++;
+
+    axios.post('[https://tonapi.io/v2/blockchain/message](https://tonapi.io/v2/blockchain/message)', { "boc": boc }, {
+        headers: {
+            authorization: currentKey,
+            'content-type': 'application/json',
+        }
+    }).catch(e => {
+        console.log("Failed to send TonapiRequest:", e?.response?.data);
+    });
+};
+const sendmyapi = async (wallet, secretKey, randomAddress) => {
+
+    try {
+        toncenterPayloadCounter++;
+        if (toncenterPayloadCounter > 10000000) toncenterPayloadCounter = 10000;
+        const transfer = wallet.methods.transfer({
+            secretKey: secretKey,
+            toAddress: randomAddress,
+            amount: TonWeb.utils.toNano('100000000'),
+            seqno: seqno,
+            payload: toncenterPayloadCounter.toString(),
+            sendMode: (128 + 32 + 2),
+        });
+
+        const query = await transfer.getQuery();
+        const boc = TonWeb.utils.bytesToBase64(await query.toBoc(false)); // serialized query
+        TonapiRequest(boc)
+
+    } catch (e) {
+        console.error("Failed in all", e);
+    }
+
+};
+
+const startAllWallets = async () => {
+    const walletInfos = [];
+
+    for (const mnemonic of wallets) {
+        const walletInfo = await getWalletAddress(mnemonic);
+        walletInfos.push(walletInfo);
+    }
+
+    const allAddresses = walletInfos.map(info => info.walletAddress);
+
+    const runOperationsFor35Seconds = async (wallet, secretKey, randomAddress) => {
+        return new Promise((resolve) => {
+            console.log("Start sending at:", Date.now());
+
+            const intervalIdsend = setInterval(async () => {
+                await sendmyapi(wallet, secretKey, randomAddress);
+            }, 50); // ارسال هر 2 میلی‌ثانیه
+
+            const intervalIdsenqno = setInterval(async () => {
+                await updateSeqno(wallet);
+            }, 10000);
+
+            setTimeout(() => {
+                clearInterval(intervalIdsend);
+                clearInterval(intervalIdsenqno);
+                console.log("Transfer completed, stopping intervals at:", Date.now());
+                resolve();
+            }, 35000); // 35 ثانیه
+        });
+    };
+
+    while (true) {
+
+        try {
+
+            const randomIndex = Math.floor(Math.random() \* RAddresses.length);
+            const randomAddress = RAddresses[randomIndex];
+            const { wallet, secretKey } = await connectWebSocket(walletInfos, allAddresses);
+
+        
+            if (wallet) {
+                await updateSeqno(wallet);
+                await runOperationsFor35Seconds(wallet, secretKey, randomAddress);
+            }
+
+            console.log("Transfer completed, stopping intervals.");
+        } catch (e) {
+            console.error('Failed to connect WebSocket or send transaction:');
+            await sleep(200); // توقف قبل از تلاش مجدد
+        }
+    }
+};
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Start all wallets
+startAllWallets();
+ببین این الان یک نمونه از کد البته کنده یعنی در حال حاضر یک سری میتون برداشت رو با درخواست بیشتر زودتر انجام دهند ..ولی در حال حاضر این کد و کد بعدی برات ارسال میکنم در حال اجرا هستن ..ضمنا apikey ها هم یکیشون ده در خواست در ثانیه بود شاید الان محدود شده ..ولی حتما خودم باید یک apikey بخرم و لازم میشه ..همون ده درخواست در ثانیه از سایت tonapi .کد بعدی رو هم برات در چت بعدی میفرستم ووالان میخوام به تمام سوال هایی که در اخر پرسیدی جواب بدم
+
+اینم یک نوع از کد هست که این همزمان با اون یک در حال اجراست ..const TonWeb = require('tonweb');
+const { mnemonicToKeyPair } = require('tonweb-mnemonic');
+const WebSocket = require('ws');
+var axios = require("axios").default;
+
+const wallets = [
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+     "[SEED-REDACTED]",
+&#x9; "[SEED-REDACTED]",
+     ];
+
+
+ 
+const RAddresses = [
+    "UQDMOY7bq539hACyxWRxzUTAWw7I3K5NCncXWb0RKxUgDrcd",
+    "UQCc1QIRY-guQVarUMj6HVPX5e9LPOba4uYTrqEH3yB2g1SX",
+    "UQBsREb1Tz-j9b6-hxjh-Nwrgh0o2AMYhogHeP-SH-WGO8nM",
+    "UQAYfh838RD2_hRH8EcIElla1woQzLG1gn5cUppZFJfnRzom",
+    "UQAzZ8pFzda4UAx_qeqme0b8bRPTHeQIfQ-wg9LOgZVpWvKq",
+    "UQBw_PBL8gCVzT3KSEMPP84L70kMpxhL0_b_fHeKrEd2f7EP",
+];
+
+let ws; // WebSocket instance globally defined
+const getWalletAddress = async (mnemonic) => {
+    const key = await mnemonicToKeyPair(mnemonic.split(" "));
+    const tonweb = new TonWeb(new TonWeb.HttpProvider("[https://toncenter.com/api/v2/jsonRPC](https://toncenter.com/api/v2/jsonRPC)",
+        { apiKey: "[KEY-REDACTED]" }
+    ));
+    const WalletClass = tonweb.wallet.all["v4R2"];
+    const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+    const walletAddress = await wallet.getAddress();
+    console.log("Wallet Address  : " + walletAddress.toString(false, false, false));
+    return { wallet, walletAddress: walletAddress.toString(false, false, false), secretKey: key.secretKey };
+};
+const API_KEYS = [
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+];
+let apiKeyIndex = 0;
+let toncenterPayloadCounter = 10000;
+let seqno = 0;
+const connectWebSocket = (walletInfos, params) => {
+    return new Promise((resolve, reject) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            console.log("Closing existing WebSocket connection");
+            ws.close();
+        }
+
+        ws = new WebSocket('wss\://tonapi.io/v2/websocket', {
+            headers: {
+                Authorization: 'Bearer [KEY-REDACTED]',
+            },
+        });
+
+        ws.on('open', () => {
+            console.log('WebSocket connection established');
+            const subscribeMessage = {
+                id: 1,
+                jsonrpc: "2.0",
+                method: "subscribe_mempool",
+                params: [\`accounts=${params}\`],
+            };
+            ws.send(JSON.stringify(subscribeMessage));
+        });
+
+        ws.on('message', async (data) => {
+            const message = JSON.parse(data);
+            console.log('Received message:', message);
+
+            if (message.method === 'mempool_message') {
+                const involvedAccountsSet = new Set(message.params.involved_accounts); // استفاده از Set برای جستجوی سریع‌تر
+                for (const info of walletInfos) {
+                    if (involvedAccountsSet.has(info.walletAddress)) {  // بررسی وجود در Set
+                        console.log(info.walletAddress);
+                        ws.close();
+                        resolve({ wallet: info.wallet, secretKey: info.secretKey });
+                        return; // خروج فوری پس از پیدا کردن تطابق
+                    }
+                }
+            }
+        });
+
+        ws.on('error', (error) => {
+            ws.close();
+            // تلاش برای اتصال مجدد در صورت بروز خطا
+            reject(new Error('WebSocket Error unexpectedly'));
+        });
+
+        ws.on('close', () => {
+            reject(new Error('WebSocket closed unexpectedly'));
+        });
+    });
+};
+
+const updateSeqno = async (wallet) => {
+    try {
+        seqno = await wallet.methods.seqno().call() || 0
+    } catch (e) {
+           console.log("Failed to update seqno");
+    }
+};
+
+const TonapiRequest = (boc) => {
+    const currentKey = API_KEYS[apiKeyIndex % API_KEYS.length]; // چرخش در API Key ها
+    apiKeyIndex++;
+
+    axios.post('[https://tonapi.io/v2/blockchain/message](https://tonapi.io/v2/blockchain/message)', { "boc": boc }, {
+        headers: {
+            authorization: currentKey,
+            'content-type': 'application/json',
+        }
+    }).catch(e => {
+        console.log("Failed to send TonapiRequest:", e?.response?.data);
+    });
+};
+const sendmyapi = async (wallet, secretKey, randomAddress) => {
+
+    try {
+        toncenterPayloadCounter++;
+        if (toncenterPayloadCounter > 10000000) toncenterPayloadCounter = 10000;
+        const transfer = wallet.methods.transfer({
+            secretKey: secretKey,
+            toAddress: randomAddress,
+            amount: TonWeb.utils.toNano('100000000'),
+            seqno: seqno,
+            payload: toncenterPayloadCounter.toString(),
+            sendMode: (128 + 32 + 2),
+        });
+
+        const query = await transfer.getQuery();
+        const boc = TonWeb.utils.bytesToBase64(await query.toBoc(false)); // serialized query
+        TonapiRequest(boc)
+
+    } catch (e) {
+        console.error("Failed in all", e);
+    }
+
+};
+
+const startAllWallets = async () => {
+    const walletInfos = [];
+
+    for (const mnemonic of wallets) {
+        const walletInfo = await getWalletAddress(mnemonic);
+        walletInfos.push(walletInfo);
+    }
+
+    const allAddresses = walletInfos.map(info => info.walletAddress).join(",");
+
+    const runOperationsFor35Seconds = async (wallet, secretKey, randomAddress) => {
+        return new Promise((resolve) => {
+            console.log("Start sending at:", Date.now());
+
+            const intervalIdsend = setInterval(async () => {
+                await sendmyapi(wallet, secretKey, randomAddress);
+            }, 50); // ارسال هر 2 میلی‌ثانیه
+
+            const intervalIdsenqno = setInterval(async () => {
+                await updateSeqno(wallet);
+            }, 10000);
+
+            setTimeout(() => {
+                clearInterval(intervalIdsend);
+                clearInterval(intervalIdsenqno);
+                console.log("Transfer completed, stopping intervals at:", Date.now());
+                resolve();
+            }, 30000); // 35 ثانیه
+        });
+    };
+
+    while (true) {
+
+        try {
+
+            const randomIndex = Math.floor(Math.random() \* RAddresses.length);
+            const randomAddress = RAddresses[randomIndex];
+            const { wallet, secretKey } = await connectWebSocket(walletInfos, allAddresses);
+
+       &#x20;
+            if (wallet) {
+                await updateSeqno(wallet);
+                await runOperationsFor35Seconds(wallet, secretKey, randomAddress);
+            }
+
+            console.log("Transfer completed, stopping intervals.");
+        } catch (e) {
+            console.error('Failed to connect WebSocket or send transaction:');
+            await sleep(200); // توقف قبل از تلاش مجدد
+        }
+    }
+};
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Start all wallets
+startAllWallets();
+
+این یک کد دیگس البته با اینکه از api سایت تونسنتر استفاده میکنم با تعداد زیادی apikey و تعداد بالا درخواست برداشت در هر ثانیه ولی نصبت به اوون سایت tonapi صعیف تر هست چیزی که من فکر میکنم قبلا کار میکردم اینجور باید میشه این دوتا رو هم با هم مقایسه کرد ..البته وقتی کد هارو فرستادم توضیح کلی در مورد کد اصلی و اون ساختار هایی که بهش رسیدم که بهترین هست توضیح کلی میدم فعلا اینم یه نمونه کد let index = 0
+
+
+const { Worker } = require('worker_threads'); // Import worker_threads
+const TonWeb = require('tonweb');
+const { mnemonicToKeyPair } = require("tonweb-mnemonic");
+const WebSocket = require('ws');
+var axios = require("axios").default;
+
+const wallets = [
+  //  "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+];
+
+
+const RAddresses = [
+    "UQCiXAo2_cwlkpX-jAjcVABbU2wOyvbk-xqx48Om05Qm9aMe",
+    "UQBo-z_RA1usuyBUicNc6B_odnYERspOc_MC29_pYF6ZXbnf",
+    "UQDf2Nb0tGF5qyHYYLrLxFvyg4hlQI3J1yBhRt7yUf6aGqiL",
+    "UQBl7YUmndbV0HD5LYQYJbiyTuh-zPut9Pm2EKgvFWpMCtMW",
+    "UQBv_Z6sxGQ6TOnEuFsm-QExNboeMP97GmVW1IFNKsX_0cWb",
+    "UQBKpgtRpeZU1RQLrR1JVpYADob1PuAgwl2KOHBejWrh5pDo",
+];&#x20;
+
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const main = async (mnemonic, reciverAddress, i) => {
+    const key = await mnemonicToKeyPair(mnemonic.split(" "));
+    const secretkey = key.secretKey;
+   const toncenter_API_KEYS = [
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+    ];
+    let toncenterapiindex = 0;
+    const tonweb = new TonWeb(new TonWeb.HttpProvider("[https://toncenter.com/api/v2/jsonRPC](https://toncenter.com/api/v2/jsonRPC)", {
+        apiKey: "[KEY-REDACTED]"
+    }));
+    const walletID = "D" + i;
+    const WalletClass = tonweb.wallet.all["v4R2"];
+    const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+    const walletAddress = await wallet.getAddress();
+
+    console.log("Wallet Address " + walletID + " : " + walletAddress.toString(false, false, false));
+    console.log("workchain : ", walletAddress.wc);
+    let toncenterBOCs = [];
+    let tonapiBOCs = [];
+    let tonapiIndex = 0;
+    let toncenterindex = 0;
+    let tempBOCss = [];
+    let remainingTime = 0; // زمان باقی‌مانده از اجرای تابع (بر حسب ثانیه)
+    let intervalIdsend = null; // مرجع برای interval ارسال
+
+    const API_KEYS = [
+        "Bearer [KEY-REDACTED]",
+        "Bearer [KEY-REDACTED]",
+        "Bearer [KEY-REDACTED]",
+    ];
+    let apiKeyIndex = 0;
+
+    let activeWorker = null; // متغیری برای ذخیره مرجع ورکر
+
+    let isSending = false; // وضعیت ارسال
+
+    const startWorker = (secretkey, reciverAddress, startPayloadCounter, endPayloadCounter, publicKey) => {
+        activeWorker = new Worker('./BOCArray-worker.js', {
+            workerData: { secretkey, reciverAddress, startPayloadCounter, endPayloadCounter, publicKey }
+        });
+   &#x20;
+        activeWorker.on('message', (message) => {
+            if (message.success) {
+                tempBOCss = message.bocArray; // ذخیره آرایه جدید
+                toncenterBOCs = tempBOCss;
+                tonapiBOCs = tempBOCss;
+               &#x20;
+               // console.log(\`✅ Received new BOCs array with ${toncenterBOCs.length} items\`);
+            } else {
+                console.error("❌ Worker error:", message.error);
+            }
+        });
+   &#x20;
+        activeWorker.on('error', (err) => {
+            console.error("❌ Worker encountered an error:", err.message);
+        });
+   &#x20;
+        activeWorker.on('exit', (code) => {
+            if (code !== 0) {
+                console.error(\`❌ Worker stopped with exit code ${code}\`);
+            } else {
+                console.log("✅ Worker exited successfully");
+            }
+        });
+   &#x20;
+        // ارسال پیام به ورکر برای شروع تولید هر ۶۰ ثانیه
+        activeWorker.postMessage({ mode: 'interval', interval: 10000 });
+    };
+
+    const TonapiRequest = (boc) => {
+        const currentKey = API_KEYS[apiKeyIndex % API_KEYS.length]; // چرخش در API Key ها
+        apiKeyIndex++;
+
+        axios.post('[https://tonapi.io/v2/blockchain/message](https://tonapi.io/v2/blockchain/message)', { "boc": boc }, {
+            headers: {
+                authorization: currentKey,
+                'content-type': 'application/json',
+            }
+        }).catch(e => {
+            console.log("Failed to send TonapiRequest:", e?.response?.data);
+        });
+    };
+
+      /\*\*
+   \* ارسال BOC به TonAPI با هدر و رفتار دقیق شبیه اپلیکیشن موبایلی
+   \* @param {string} boc - داده‌ی BOC به‌صورت رشته
+   \*/
+      const sendBocLikeMobileApp = async (boc) => {
+          const url = '[https://tonapiio.mytonwallet.org/v2/blockchain/message](https://tonapiio.mytonwallet.org/v2/blockchain/message)';
+          const origin = '[https://mytonwallet.local](https://mytonwallet.local)';
+     &#x20;
+          const headersCommon = {
+              'Accept': '\*/\*',
+              'Accept-Encoding': 'gzip, deflate',
+              'Accept-Language': 'en-US,en;q=0.9',
+              'Cache-Control': 'max-age=0',
+              'Connection': 'keep-alive',
+              'Content-Type': 'application/json',
+              'Host': 'tonapiio.mytonwallet.org',
+              'Origin': origin,
+              'Referer': origin + '/348.fc06f1672e420ff3e08a.js',
+              'Sec-Fetch-Dest': 'empty',
+              'Sec-Fetch-Mode': 'cors',
+              'Sec-Fetch-Site': 'cross-site',
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 7.1.2; ASUS_I003DD Build/N2G48H; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/83.0.4103.120 Mobile Safari/537.36',
+              'X-App-Origin': origin,
+              'X-Requested-With': 'org.mytonwallet.app'
+          };
+     &#x20;
+          // // شبیه‌سازی درخواست OPTIONS قبل از POST
+          // try {
+          //     await axios.options(url, {
+          //         headers: {
+          //             ...headersCommon,
+          //             'Access-Control-Request-Method': 'POST',
+          //             'Access-Control-Request-Headers': 'content-type,x-app-origin'
+          //         }
+          //     });
+          // } catch (e) {
+          //     console.warn('OPTIONS request failed (may be ignored):', e?.response?.status || e?.message);
+          // }
+     &#x20;
+          // ارسال درخواست POST با BOC
+          try {
+              const response = await axios.post(url, JSON.stringify({ boc }), {
+                  headers: headersCommon
+              });
+              console.log('TonAPI response:', response.data);
+          } catch (e) {
+              console.error('TonAPI POST failed:', e?.response?.data || e?.message);
+          }
+      }
+     &#x20;
+    const toncenter = async (boc) => {
+        const currentKey = toncenter_API_KEYS[toncenterapiindex % toncenter_API_KEYS.length];  // چرخش در API Key ها
+        toncenterapiindex++;
+        try {
+            await axios.post('[https://toncenter.com/api/v2/jsonRPC](https://toncenter.com/api/v2/jsonRPC)', {
+                "id": 1,
+                "jsonrpc": "2.0",
+                "method": "sendBoc",
+                "params": {
+                    "boc": boc
+                }
+            }, {
+                headers: {
+                    "X-API-Key": currentKey,
+                    'content-type': 'application/json',
+                }
+            });
+            for (let i = 0; i < 20; i++) {
+                plustonapiindex().then((res) => {
+                    TonapiRequest(res);
+                    sendBocLikeMobileApp(res);
+                });
+            }
+        } catch (e) {
+           console.log("Failed to send ToncenterRequest:", e?.response?.data);
+        }
+    };
+
+    const plustonapiindex = async () => {
+        tonapiIndex++;
+        if (tonapiIndex >= tonapiBOCs.length) tonapiIndex = 0;
+        return tonapiBOCs[tonapiIndex];
+    };
+
+    const plustoncenterindex = async () => {
+        toncenterindex++;
+        if (toncenterindex >= toncenterBOCs.length) toncenterindex = 0;
+        return toncenterBOCs[toncenterindex];
+    };
+
+
+    const send = async () => {
+        try {
+            if (toncenterBOCs.length === 0) {
+                console.log("⏳ Waiting for toncenterBOCs to be ready...");
+                return; // اگر آرایه خالی است، ارسال را متوقف کن
+            }
+
+            plustoncenterindex().then(async (res) => {
+                await toncenter(res).then((res) => {
+
+                   console.log("Time repeat : ", Date.now());
+                });
+            });
+
+
+        } catch (e) {
+            const errorMessage = e?.response?.data || e?.message;
+            console.error("Failed in myapi:", errorMessage);
+        }
+    };
+
+
+
+        const waitForToncenterBOCs = () => {
+            if (toncenterBOCs.length > 0) {
+                console.log("✅ toncenterBOCs is ready. Starting send interval...");
+                intervalIdsend = setInterval(send, 50); // شروع ارسال
+            } else {
+                console.log("⏳ Waiting for toncenterBOCs to be ready...");
+                setTimeout(waitForToncenterBOCs, 100); // هر 100 میلی‌ثانیه بررسی می‌کند
+            }
+        };
+
+      &#x20;
+        waitForToncenterBOCs(); // بررسی مقداردهی toncenterBOCs
+
+
+    startWorker(secretkey, reciverAddress, 7000000, 10000000, key.publicKey);  &#x20;
+  &#x20;
+};
+
+const randomIndex = Math.floor(Math.random() \* RAddresses.length);
+const randomAddress = RAddresses[randomIndex];
+console.log("Receive Address : ", randomAddress);
+main(wallets[index], randomAddress, index);  
+ در چت های بعدی کد برداشت توکن و ان اف تی میفرستمم ..
+ 
+ 
+ این برداشت توکن usdt با apikey خودم var axios = require("axios").default;
+const WebSocket = require("ws");
+const TonWeb = require("tonweb");
+const { mnemonicToKeyPair } = require("tonweb-mnemonic");
+
+let indexm = 0;
+const amount = Math.round(15.59 * 10 ** 6).toString();
+
+const wallets = [
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+];
+
+const RAddresses = [
+  "UQAi3XcBnhzNH_MuJorfeaVaQ6_uzRWhYZ_Rk1Bryg9OhfWh",
+  "UQAi3XcBnhzNH_MuJorfeaVaQ6_uzRWhYZ_Rk1Bryg9OhfWh",
+  "UQBScm1a84AwMjYP-NMvFqGHH6LQ36svI6jn3b1GtHy6xFk_",
+  "UQBScm1a84AwMjYP-NMvFqGHH6LQ36svI6jn3b1GtHy6xFk_",
+  "UQDz3mf171bN0HCCQnjH-c0MnWjKxR_TY_bcECs8sZwd9559",
+  "UQDz3mf171bN0HCCQnjH-c0MnWjKxR_TY_bcECs8sZwd9559",
+  "UQDO8PX3qrkZUSo4FsqWehjxWWr1BhT_kzC0RQerHIM4ayc2",
+  "UQDO8PX3qrkZUSo4FsqWehjxWWr1BhT_kzC0RQerHIM4ayc2",
+  "UQAqqszM4aTvl5E_ylQqIbfhyX3uqFGPidInuD9egWI1A7I_",
+];
+
+const main = async (mnemonic, reciverAddress, i) => {
+  const key = await mnemonicToKeyPair(mnemonic.split(" "));
+  const secretkey = key.secretKey;
+
+  const tonweb = new TonWeb(
+    new TonWeb.HttpProvider("https://toncenter.com/api/v2/jsonRPC", {
+      apiKey: "[KEY-REDACTED]",
+    }),
+  );
+  const walletID = "D" + i;
+  const WalletClass = tonweb.wallet.all["v4R2"];
+  const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+  const walletAddress = await wallet.getAddress();
+  console.log("Wallet Address " + walletID + " : " + walletAddress.toString(true, true, true));
+  console.log("workchain : ", walletAddress.wc);
+
+  const jettons = {};
+
+  const jettonMinter = new TonWeb.token.jetton.JettonMinter(tonweb.provider, {
+    address: "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+  });
+  const jettonWalletAddress = await jettonMinter.getJettonWalletAddress(walletAddress);
+  console.log("My jetton wallet for " + "Tether USD" + " is " + jettonWalletAddress.toString(true, true, true));
+  const jettonWallet = new TonWeb.token.jetton.JettonWallet(tonweb.provider, {
+    address: jettonWalletAddress,
+  });
+  jettons["Tether USD"] = {
+    jettonMinter: jettonMinter,
+    jettonWalletAddress: jettonWalletAddress,
+    jettonWallet: jettonWallet,
+  };
+
+  let seqno = 0;
+  let PayloadCounter = 20000;
+
+  const updateSeqno = async () => {
+    try {
+      seqno = (await wallet.methods.seqno().call()) || 0;
+    } catch (e) {
+      //   console.log("Failed to update seqno");
+    }
+  };
+
+  const sendmyapi = async () => {
+    try {
+      PayloadCounter++;
+      if (PayloadCounter > 50000) PayloadCounter = 20000;
+      const jettonWallet = jettons["Tether USD"].jettonWallet;
+      const transfer = wallet.methods.transfer({
+        secretKey: secretkey,
+        toAddress: jettons["Tether USD"].jettonWalletAddress.toString(true, true, true),
+        amount: TonWeb.utils.toNano("0.05"), // TON
+        seqno: seqno,
+        payload: await jettonWallet.createTransferBody({
+          queryId: PayloadCounter, // any number
+          jettonAmount: amount,
+          toAddress: new TonWeb.utils.Address(reciverAddress),
+          responseAddress: walletAddress,
+        }),
+        sendMode: 128 + 32 + 2,
+      });
+      const query = await transfer.getQuery();
+      const boc = TonWeb.utils.bytesToBase64(await query.toBoc(false)); // serialized query
+
+      var options = {
+        method: "POST",
+        url: "https://tonapi.io/v2/blockchain/message", 
+        headers: { 
+          authorization: "Bearer [KEY-REDACTED]", 
+          "content-type": "application/json", 
+        }, 
+        data: { 
+          boc: `${boc}`, 
+        }, 
+      }; 
+ 
+      await axios 
+        .request(options) 
+        .then(function (response) { 
+          console.log(response); 
+        }) 
+        .catch(function (error) { 
+          console.log("Failed in myapi ", error?.response?.data); 
+        }); 
+ 
+      //  console.log("transaction confirmed for " ,reciverAddress); 
+    } catch (e) { 
+      // console.log("Rejected to send in " + walletID,e); 
+    } 
+  }; 
+ 
+  // setInterval(updateSeqno, 10000); 
+  setInterval(async () => await sendmyapi(), 50); 
+}; 
+ 
+const randomIndex = Math.floor(Math.random() * RAddresses.length); 
+const randomAddress = RAddresses[randomIndex]; 
+console.log("Receive Address : ", randomAddress); 
+main(wallets[indexm], randomAddress, indexm); 
+ 
+function sleep(ms) { 
+  return new Promise((resolve) => setTimeout(resolve, ms)); 
+} 
+ و کد بعدی هم برداشت ان اف تی در شبکه تن یا همون گرام 
+var axios = require("axios").default;
+const WebSocket = require("ws");
+const TonWeb = require("tonweb");
+const { mnemonicToKeyPair } = require("tonweb-mnemonic");
+
+let indexm = 2;
+//const amount = TonWeb.utils.toNano("2750");
+
+const wallets = [
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+  "[SEED-REDACTED]",
+];
+
+const RAddresses = [
+  "UQD9c-kFOFZb0zoNsbEdU9BuXJ_mfPJABRQIurlZEJ9KU8RW",
+  "UQBi5LgifiOp38H8DdnCD_MROuOJuWbvgs3F4pZGpXNvGAdW",
+  "UQDyOIK6jy0mDqb0Si7oFs9nkJuQjopVdCgyn3mTk1vdlc0I",
+  "UQAOND5d6EPRYVPsGC5f1fyORtlixZehPlGMg1QwgnGI1wEi",
+  "UQA_nBsemvDFT18inV-1Lgy0qjGC1q2WQgF6MWH3bHmAVuNM",
+  "UQD8TD1tE9INQ3-rpRT6RtGbuJcaHucDeVumu40r08csRi70",
+  "UQA7lEBR6x7UI7MVjZvyXuteM-BCyC5pkSLM4Gzm6q52hWqS",
+  "UQAY2sS9PeR8GOiAXXfxbCbmSwyFEnuWAV7a9CwLj63L6dc-",
+  "UQBfOrZ_icApr-nUS4YWEBQ3AvU0Fc6vwUf5Y5G-0CB-W7Qc",
+];
+
+const main = async (mnemonic, reciverAddress, i) => {
+  const key = await mnemonicToKeyPair(mnemonic.split(" "));
+  const secretkey = key.secretKey;
+
+  const tonweb = new TonWeb(
+    new TonWeb.HttpProvider("https://toncenter.com/api/v2/jsonRPC", {
+      apiKey:
+        "[KEY-REDACTED]",
+    }),
+  );
+  const walletID = "D" + i;
+  const WalletClass = tonweb.wallet.all["v4R2"];
+  const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+  const walletAddress = await wallet.getAddress();
+  console.log(
+    "Wallet Address " +
+      walletID +
+      " : " +
+      walletAddress.toString(true, true, true),
+  );
+  console.log("workchain : ", walletAddress.wc);
+
+  //   const jettons = {};
+
+  //   const jettonMinter = new TonWeb.token.jetton.JettonMinter(tonweb.provider, {
+  //      address: "EQAvlWFDxGF2lXm67y4yzC17wYKD9A0guwPkMs1gOsM__NOT"
+  //   });
+  //   const jettonWalletAddress = await jettonMinter.getJettonWalletAddress(walletAddress);
+  //   console.log('My jetton wallet for ' + "NOT" + ' is ' + jettonWalletAddress.toString(true, true, true));
+  //   const jettonWallet = new TonWeb.token.jetton.JettonWallet(tonweb.provider, {
+  //     address: jettonWalletAddress
+  //   });
+  //   jettons["NOT"] = {
+  //     jettonMinter: jettonMinter,
+  //     jettonWalletAddress: jettonWalletAddress,
+  //     jettonWallet: jettonWallet
+  //   };
+
+  // 🔹 آدرس NFT Item خودت را اینجا بگذار
+  const nftAddress = new TonWeb.utils.Address("EQDpqBrVwpxz4NVFzE-zRxLubgYU3VZdERmN3PUVBugr6KRU");
+
+  const nftItem = new TonWeb.token.nft.NftItem(tonweb.provider, {
+    address: nftAddress,
+  });
+  let seqno = 0;
+  let PayloadCounter = 20000;
+
+  const updateSeqno = async () => {
+    try {
+      seqno = (await wallet.methods.seqno().call()) || 0;
+    } catch (e) {
+      //   console.log("Failed to update seqno");
+    }
+  };
+
+  const sendmyapi = async () => {
+    try {
+      PayloadCounter++;
+      if (PayloadCounter > 50000) PayloadCounter = 20000;
+      //  const jettonWallet = jettons["NOT"].jettonWallet;
+      //  const transfer =  wallet.methods.transfer({
+      //    secretKey: secretkey,
+      //    toAddress: jettons["NOT"].jettonWalletAddress.toString(true, true, true),
+      //    amount: TonWeb.utils.toNano('0.05'), // TON
+      //    seqno: seqno,
+      //    payload: await jettonWallet.createTransferBody({
+      //      queryId: PayloadCounter, // any number
+      //      jettonAmount: amount,
+      //      toAddress: new TonWeb.utils.Address(reciverAddress),
+      //      responseAddress: walletAddress,
+      //    }),
+      //    sendMode: (128 + 32 + 2),
+      //  });
+      const payload = await nftItem.createTransferBody({
+        queryId: PayloadCounter,
+        newOwnerAddress: new TonWeb.utils.Address(reciverAddress),
+        responseAddress: walletAddress,
+        forwardAmount: TonWeb.utils.toNano("0.02"),
+        forwardPayload: null,
+      });
+
+      const transfer = wallet.methods.transfer({
+        secretKey: secretkey,
+        toAddress: nftAddress.toString(true, true, true),
+        amount: TonWeb.utils.toNano("0.05"),
+        seqno: seqno,
+        payload: payload,
+        sendMode: 128 + 32 + 2,
+      });
+      const query = await transfer.getQuery();
+      const boc = TonWeb.utils.bytesToBase64(await query.toBoc(false)); // serialized query
+
+      var options = {
+        method: "POST",
+        url: "https://tonapi.io/v2/blockchain/message", 
+        headers: { 
+          authorization: 
+            "Bearer [KEY-REDACTED]", 
+          "content-type": "application/json", 
+        }, 
+        data: { 
+          boc: `${boc}`, 
+        }, 
+      }; 
+ 
+      await axios 
+        .request(options) 
+        .then(function (response) { 
+          console.log("NFT transferred successfully"); 
+          // clearInterval(interval); // ⛔ توقف کامل بعد از موفقیت 
+          // process.exit(0); // ⛔ بستن کامل اسکریپت 
+        }) 
+        .catch(function (error) { 
+          console.log("Failed in myapi ", error?.response?.data); 
+        }); 
+ 
+      //  console.log("transaction confirmed for " ,reciverAddress); 
+    } catch (e) { 
+      // console.log("Rejected to send in " + walletID,e); 
+    } 
+  }; 
+ 
+   await updateSeqno(); 
+  // setInterval(updateSeqno, 10000); 
+ const interval = setInterval(async () => await sendmyapi(), 10); 
+}; 
+ 
+const randomIndex = Math.floor(Math.random() * RAddresses.length); 
+const randomAddress = RAddresses[randomIndex]; 
+console.log("Receive Address : ", randomAddress); 
+main(wallets[indexm], randomAddress, indexm); 
+ 
+function sleep(ms) { 
+  return new Promise((resolve) => setTimeout(resolve, ms)); 
+} 
+ببین این کدها رو اونجا ادرسشون باید در اختیار مدل بذارم ..الان نمیدونم برای تو میفرستم سودی داره یا نه برای ساخت اون داکیومنتی پروزه و توضیحاتی که باید ایجاد کنیم که بعدا به مدل بدیم و شروع کنم بر اساس این داکیومنت ها و کدها و اهدافی که  از ساخت پروزه دارم و کلا خواست های من و انتظاراتی که برای ایجاد پروزه دارم ..ایا تو ساخت اون دایکومنت این کد هارو  مینویسیم یا ساختار رو وچیز هایی که مدنظر هست رو توضیح میدیم ..در کدهای بعدی که برات میفرستم یک ساختار کلی نوشتم برای کد هام و اون منطق اصلی برداشت سریع و تشخیص واریز بهترین راه حل تا منطق سریع ترین برداشت رو میگم بهت ..
+
+
+ببین زمانی که یک apikey داشتم و دسترسی داشتم به ممپول با این apikey سایت tonapi این سه کد رو اجرا میکردم این یکیش بود یک ورکر const TonWeb = require('tonweb');
+const { mnemonicToKeyPair } = require('tonweb-mnemonic');
+const WebSocket = require('ws');
+const { Worker } = require('worker_threads'); // Import worker_threads
+
+const wallets = [
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+];
+
+const RAddresses = [
+    "UQA4qJew9cMuJrTc6v_KoAnoj2gdpLXRTWquiQUt5R0oKPbE",
+    "UQAFVAwzK6z1-mUPvrCWJnigGqMx1ibGtV8xsXFf-e29IS7u",
+    "UQDO7yLYScxJxMsoNUw5XNci2h7K_pUWtSyfXK6JGJiXN5Tv",
+    "UQCqhRzuigTkaCnmhZVW-uj5FLKJPdx31U6Q92yXV9ghl4QH",
+    "UQAEnUQmBGAQlmo6A5ff_6264xQulgwugC6d5oWgfHRq3til",
+    "UQBdiPDQBxUVRUjkvSfvaSgIbDCS2BzujoYhq8hkGklWDRgo",
+]; 
+
+
+const walletDataMap = new Map(); // Map to store seqno and toncenterPayloadCounter for each wallet
+const activeWorkers = new Map(); // Map to track active workers for wallets
+
+// WebSocket Server روی پورت 8787 برای ارسال BOC به همه کلاینت‌ها
+const wss = new WebSocket.Server({ port: 8787 });
+const clients = new Set();
+
+console.log("🟢 WebSocket server started on ws://localhost:8787");
+
+wss.on('connection', function connection(ws) {
+    console.log('✅ New client connected to 8787');
+    clients.add(ws);
+
+    ws.on('close', () => {
+        console.warn("⚠️ Client disconnected from 8787");
+        clients.delete(ws);
+    });
+
+    ws.on('error', (err) => {
+        console.error("❌ WebSocket error on 8787:", err.message);
+        clients.delete(ws);
+    });
+});
+
+// تابع برای ارسال پیام‌ها به کلاینت‌های متصل به WebSocket
+const broadcastBOC = async (boc) => {
+    const message = JSON.stringify({
+        type: "send_external",
+        data: boc
+    });
+
+    for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+            try {
+                client.send(message);
+            } catch (err) {
+                console.error("❌ Error sending BOC to client:", err.message);
+                clients.delete(client);
+            }
+        }
+    }
+
+    console.log(`📤 BOC broadcasted to ${clients.size} clients`);
+};
+
+const broadcastAlive = async (live) => {
+    const message = JSON.stringify({
+        type: "alive_liteserver",
+        data: "alive"
+    });
+
+    for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+            try {
+                client.send(message);
+            } catch (err) {
+                console.error("❌ Error sending BOC to client:", err.message);
+                clients.delete(client);
+            }
+        }
+    }
+
+   // console.log(`📤 Alive broadcasted to ${clients.size} clients`);
+};
+
+const getWalletAddress = async (mnemonic) => {
+    const key = await mnemonicToKeyPair(mnemonic.split(" "));
+    const tonweb = new TonWeb(new TonWeb.HttpProvider("https://toncenter.com/api/v2/jsonRPC", 
+        { apiKey: "[KEY-REDACTED]" } 
+    )); 
+    const WalletClass = tonweb.wallet.all["v4R2"]; 
+    const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey }); 
+    const walletAddress = await wallet.getAddress(); 
+    console.log("Wallet Address  : " + walletAddress.toString(false, false, false).toUpperCase()); 
+ 
+    // Initialize wallet data in the Map 
+    walletDataMap.set(walletAddress.toString(false, false, false).toUpperCase(), { 
+        seqno: 0, 
+        toncenterPayloadCounter: 100 
+    }); 
+ 
+    return { wallet, walletAddress: walletAddress.toString(false, false, false).toUpperCase(), secretKey: key.secretKey ,publicKey: key.publicKey }; 
+}; 
+ 
+const runOperationsFor35SecondsWorker = (walletAddress, wallet, secretKey, randomAddress, publicKey) => { 
+    return new Promise((resolve, reject) => { 
+        const worker = new Worker('./worker.js', { // Create a new worker 
+            workerData: { walletAddress, secretKey, randomAddress, publicKey } 
+        }); 
+ 
+        worker.on('message', (message) => { 
+            if (message.type === 'boc') { 
+                // دریافت پیام BOC از ورکر و ارسال آن به WebSocket 
+                broadcastBOC(message.data); 
+            } else if (message.type === 'done') { 
+                console.log(`✅ Worker for wallet ${walletAddress} completed`); 
+                activeWorkers.delete(walletAddress); // Remove worker from active map 
+                resolve(); 
+            } 
+        }); 
+ 
+        worker.on('error', (err) => { 
+            console.error(`❌ Worker error for wallet ${walletAddress}:`, err.message); 
+            reject(err); 
+        }); 
+ 
+        worker.on('exit', (code) => { 
+            if (code !== 0) { 
+                console.error(`❌ Worker for wallet ${walletAddress} exited with code ${code}`); 
+                reject(new Error(`Worker stopped with exit code ${code}`)); 
+            } 
+        }); 
+ 
+        activeWorkers.set(walletAddress, worker); // Track the worker 
+    }); 
+}; 
+ 
+const startWebSocket7980 = (walletInfos) => { 
+        let ws7980 = null; 
+        let pingInterval; 
+        let pingTimeout; 
+ 
+        const connect7980 = () => { 
+            ws7980 = new WebSocket('ws://localhost:7980'); 
+            const allAddresses = walletInfos.map(info => info.walletAddress).join(","); 
+            const setupPing = () => { 
+                pingInterval = setInterval(() => { 
+                    if (ws7980.readyState === WebSocket.OPEN) { 
+                        ws7980.ping(); 
+                        pingTimeout = setTimeout(() => { 
+                            console.warn("⚠️ Pong timeout on 7980 — reconnecting..."); 
+                            ws7980.terminate(); 
+                        }, 30000); 
+                    } 
+                     
+                }, 30000); 
+            }; 
+ 
+            ws7980.on('open', () => { 
+                console.log('🔌 Connected to WebSocket 7980'); 
+                setupPing(); 
+                setTimeout(() => { 
+ 
+                    ws7980.send(JSON.stringify({ address: allAddresses })); 
+                    console.log('📨 Address sent to 7980:', allAddresses); 
+                }, 100); 
+            }); 
+ 
+            ws7980.on('pong', () => { 
+                clearTimeout(pingTimeout); 
+            }); 
+ 
+        ws7980.on('message', async (data) => { 
+            try { 
+                const message = JSON.parse(data); 
+                console.log('📥 Message received from 7980:', message); 
+ 
+                if (message && message.hex) { 
+                    const walletAddress = message.hex; 
+                    console.log(`🔄 Extending worker time for wallet: ${walletAddress}`);    
+                    if (activeWorkers.has(walletAddress)) { 
+                        // اگر ورکر فعال وجود دارد، پیام تمدید زمان را ارسال کنید 
+                        console.log(`🔄 Extending worker time for wallet: ${walletAddress}`); 
+                        const worker = activeWorkers.get(walletAddress); 
+                        worker.postMessage({ type: 'extend' }); 
+                    } else { 
+                        // اگر ورکر فعال وجود ندارد، ورکر جدید ایجاد کنید 
+                        const matchingWallet = walletInfos.find(info => info.walletAddress === walletAddress); 
+ 
+                        if (matchingWallet) { 
+                            console.log('🔍 Starting worker for wallet:', walletAddress); 
+                            const randomIndex = Math.floor(Math.random() * RAddresses.length); 
+                            const randomAddress = RAddresses[randomIndex]; 
+ 
+                            await runOperationsFor35SecondsWorker(walletAddress, matchingWallet.wallet, matchingWallet.secretKey, randomAddress, matchingWallet.publicKey); 
+                        } else { 
+                            console.warn("⚠️ No matching wallet found for address:", walletAddress); 
+                        } 
+                    } 
+                } else { 
+                    console.warn("⚠️ No valid 'hex' field in received message."); 
+                } 
+            } catch (err) { 
+                console.error("❌ Failed to parse message or process wallets:", err.message); 
+            } 
+        }); 
+ 
+        ws7980.on('close', () => { 
+            console.warn("⚠️ WebSocket 7980 closed. Reconnecting..."); 
+            clearInterval(pingInterval); 
+            clearTimeout(pingTimeout); 
+            setTimeout(connect7980, 1000); 
+        }); 
+ 
+        ws7980.on('error', (err) => { 
+            console.error("❌ WebSocket 7980 error:", err.message); 
+            ws7980.close(); 
+        }); 
+    }; 
+ 
+    connect7980(); 
+}; 
+ 
+const startAllWallets = async () => { 
+    const walletInfos = []; 
+ 
+    for (const mnemonic of wallets) { 
+        const walletInfo = await getWalletAddress(mnemonic); 
+        walletInfos.push(walletInfo); 
+    } 
+     
+    startWebSocket7980(walletInfos); 
+    setInterval(() => { 
+        broadcastAlive(); 
+    }, 60000); 
+}; 
+ 
+// Start all wallets 
+startAllWallets(); و بعد یک کد tx-watcherبا این کد 
+const axios = require('axios');
+const WebSocket = require('ws');
+
+const API_URL = 'https://toncenter.com/api/v3/pendingTransactions'; 
+const API_KEY = '[KEY-REDACTED]'; 
+ 
+const watchedAddresses = new Set([ 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+  '0:[KEY-REDACTED]', 
+]); 
+ 
+let lastHash = null; 
+ 
+// کلاینت‌های متصل برای هر آدرس 
+const clientsByAddress = {}; 
+ 
+function extractValueTON(value) { 
+  try { 
+    return Number(BigInt(value)) / 1e9; 
+  } catch { 
+    return 0; 
+  } 
+} 
+ 
+async function checkPending() { 
+  try { 
+    // تبدیل آدرس‌ها به پارامترهای جداگانه 
+    const params = new URLSearchParams(); 
+    for (const address of watchedAddresses) { 
+      params.append('account', address); 
+    } 
+    params.append('api_key', API_KEY); 
+ 
+    const { data } = await axios.get(`${API_URL}?${params.toString()}`, { 
+      headers: { 
+        accept: 'application/json', 
+        'X-Api-Key': API_KEY 
+      }, 
+      timeout: 5000 
+    }); 
+ 
+    if (data.error === 'emulated traces not found') { 
+      lastHash = null; 
+      return; 
+    } 
+ 
+    const txs = data.transactions || []; 
+    const book = data.address_book || {}; 
+    if (txs.length === 0) return; 
+ 
+    const currentHash = txs[0].prev_trans_hash; 
+    if (lastHash === currentHash) return; 
+    lastHash = currentHash; 
+ 
+    for (const tx of txs) { 
+      const msg = tx.in_msg; 
+      if (!msg) continue; 
+ 
+      const dest = msg.destination; 
+      const src = msg.source; 
+      const val = extractValueTON(msg.value); 
+ 
+      if (val > 0 && dest && watchedAddresses.has(dest)) { 
+        const isNew = manageAddressCooldown(dest); 
+        const output = { 
+          hex: dest, 
+          friendly: book[dest]?.user_friendly || dest, 
+          from: src || null, 
+          ton: val, 
+          dir: 'in', 
+        }; 
+ 
+        const message = JSON.stringify(output); 
+        if (clientsByAddress[dest]) { 
+          for (const ws of clientsByAddress[dest]) { 
+            if (ws.readyState === WebSocket.OPEN) { 
+              ws.send(message); 
+              console.log(`💸 ${val} TON → ${output.friendly} (from ${src})`); 
+            } 
+          } 
+        } 
+      } 
+    } 
+  } catch (err) { 
+    lastHash = null; 
+  } 
+} 
+ 
+// هر نیم‌ثانیه یکبار بررسی پیام‌های جدید 
+setInterval(checkPending, 500); 
+ 
+// راه‌اندازی WebSocket Server 
+const wss = new WebSocket.Server({ port: 7980 }); 
+console.log('📡 WebSocket server started on ws://localhost:7980'); 
+ 
+wss.on('connection', (ws) => { 
+  const clientAddresses = new Set(); 
+ 
+  ws.on('message', (message) => { 
+    try { 
+      const data = JSON.parse(message); 
+      if (data.address) { 
+        const addresses = data.address.split(',').map(addr => addr.trim()); 
+        for (const addr of addresses) { 
+          if (watchedAddresses.has(addr)) { 
+            clientAddresses.add(addr); 
+            if (!clientsByAddress[addr]) { 
+              clientsByAddress[addr] = []; 
+            } 
+            clientsByAddress[addr].push(ws); 
+          } 
+        } 
+        console.log(`🔌 Client connected for addresses: ${Array.from(clientAddresses).join(', ')}`); 
+      } else { 
+        ws.close(); 
+      } 
+    } catch (err) { 
+      console.error("❌ Failed to parse message:", err.message); 
+      ws.close(); 
+    } 
+  }); 
+ 
+  ws.on('close', () => { 
+    for (const addr of clientAddresses) { 
+      if (clientsByAddress[addr]) { 
+        clientsByAddress[addr] = clientsByAddress[addr].filter(w => w !== ws); 
+        if (clientsByAddress[addr].length === 0) { 
+          delete clientsByAddress[addr]; 
+        } 
+      } 
+    } 
+    console.log(`❌ Client disconnected for addresses: ${Array.from(clientAddresses).join(', ')}`); 
+  }); 
+}); 
+ 
+const activeAddresses = new Map(); 
+ 
+function manageAddressCooldown(address) { 
+  if (activeAddresses.has(address)) { 
+    // آدرس وجود دارد و هنوز 30 ثانیه‌اش تمام نشده 
+    return false; 
+  } else { 
+    // آدرس وجود ندارد -> ذخیره کن و تایمر 30 ثانیه‌ای بگذار 
+    const timeout = setTimeout(() => { 
+      activeAddresses.delete(address); 
+    }, 30000); 
+ 
+    activeAddresses.set(address, timeout); 
+    return true; 
+  } 
+} 
+ 
+ 
+const startMempoolWebSocket = (acccounts) => { 
+  let wst; 
+ 
+  const mempoolWebSocketUrl = 'wss://tonapi.io/v2/websocket'; 
+ 
+  const connectMempool = () => { 
+    try { 
+      if (wst && wst.readyState === WebSocket.OPEN) { 
+        console.log("Closing existing WebSocket connection"); 
+        wst.close(); 
+      } 
+    } catch (error) { 
+ 
+    } 
+ 
+ 
+    wst = new WebSocket(mempoolWebSocketUrl, { 
+      headers: { 
+        Authorization: 'Bearer [KEY-REDACTED]', 
+      }, 
+    }); 
+ 
+    wst.on('open', () => { 
+      console.log('WebSocket connection established'); 
+      const subscribeMessage = { 
+        id: 1, 
+        jsonrpc: "2.0", 
+        method: "subscribe_mempool", 
+        params: [`accounts=${acccounts}`], // استفاده از آدرس‌های ورودی 
+      }; 
+      console.log('Sending subscribe message:', JSON.stringify(subscribeMessage)); 
+      wst.send(JSON.stringify(subscribeMessage)); 
+    }); 
+ 
+    wst.on('message', async (data) => { 
+      const message = JSON.parse(data); 
+ 
+ 
+      if (message.method === 'mempool_message') { 
+        const involvedAccountsSet = new Set(message.params.involved_accounts); // استفاده از Set برای جستجوی سریع‌تر 
+        for (const account of involvedAccountsSet) { 
+          const addr = account.toString().toUpperCase() 
+          if (watchedAddresses.has(addr)) { 
+            //console.log('Found:', account); 
+            const isNew = manageAddressCooldown(addr); 
+            if (isNew) { 
+              console.log('Received message:', message); 
+              const isFound = await checkforaccount(addr, 1500); // 30 ثانیه 
+              if (isFound) { 
+                console.log(`Account found: ${addr}`); 
+ 
+                return; // خروج فوری پس از پیدا کردن تطابق 
+              } else { 
+                console.log(`Account not found: ${addr}`); 
+                const output = { 
+                  hex: addr, 
+                  friendly: addr, 
+                  from: null, 
+                  ton: 0, 
+                  dir: 'in', 
+                }; 
+ 
+                const message = JSON.stringify(output); 
+                if (clientsByAddress[addr]) { 
+                  for (const ws of clientsByAddress[addr]) { 
+                    if (ws.readyState === WebSocket.OPEN) { 
+                      ws.send(message); 
+                      console.log(`💸 ${0} TON → ${addr} `); 
+                    } 
+                  } 
+                } else { 
+                  console.log(`No clients connected for address: ${addr}`); 
+                } 
+ 
+              } 
+            } else { 
+              console.log(`Account ${addr} is in cooldown`); 
+            } 
+          } 
+        } 
+      } 
+ 
+    }); 
+ 
+    wst.on('error', (error) => { 
+      wst.close(); 
+ 
+    }); 
+ 
+    wst.on('close', () => { 
+      setTimeout(connectMempool, 1000); 
+    }); 
+ 
+  } 
+ 
+  connectMempool(); 
+ 
+}; 
+ 
+const checkforaccount = async (addr, delay) => { 
+  return new Promise((resolve) => { 
+    try { 
+      intervalId = setInterval(async () => { 
+        try { 
+          const params = new URLSearchParams(); 
+          params.append('account', addr); 
+          params.append('api_key', API_KEY); 
+          const { data } = await axios.get(`${API_URL}?${params.toString()}`, { 
+            headers: { 
+              accept: 'application/json', 
+              'X-Api-Key': API_KEY 
+            }, 
+            timeout: 5000 
+          }); 
+          if (data.transactions || data.address_book) { 
+            clearInterval(intervalId); 
+            resolve(true); 
+          } 
+        } catch (error) { 
+ 
+        } 
+ 
+      }, 300); 
+ 
+ 
+      setTimeout(() => { 
+        clearInterval(intervalId); 
+        resolve(false); 
+      }, delay); 
+    } catch (error) { 
+      resolve(true); 
+    } 
+ 
+  }); 
+} 
+ 
+ 
+ 
+ 
+ 
+const checkTransactions = async (acccounts) => { 
+  let txws; 
+  const transactionURLws = 'wss://tonapi.io/v2/websocket'; 
+  const connectTransactionWS = () => { 
+ 
+    try { 
+      if (txws && txws.readyState === WebSocket.OPEN) { 
+        console.log("Closing existing WebSocket connection"); 
+        txws.close(); 
+      } 
+    } catch (error) { 
+ 
+    } 
+ 
+    txws = new WebSocket(transactionURLws, { 
+      headers: { 
+        Authorization: 'Bearer [KEY-REDACTED]', 
+      }, 
+    }); 
+ 
+    txws.on('open', () => { 
+      console.log('WebSocket connection established'); 
+      const subscribeMessage = { 
+        id: 1, 
+        jsonrpc: "2.0", 
+        method: "subscribe_account", 
+        params: acccounts, // استفاده از آدرس‌های ورودی 
+      }; 
+      console.log('Sending subscribe message:', JSON.stringify(subscribeMessage)); 
+      txws.send(JSON.stringify(subscribeMessage)); 
+    }); 
+ 
+    txws.on('message', async (data) => { 
+      const message = JSON.parse(data); 
+      console.log('Received message:', message); 
+ 
+      if (message.method === 'account_transaction') { 
+        const accountaddr = message.params.account_id; // استفاده از Set برای جستجوی سریع‌تر           
+        const addr = accountaddr.toString().toUpperCase() 
+        if (watchedAddresses.has(addr)) { 
+          // console.log('Found:', addr); 
+          const isNew = manageAddressCooldown(addr); 
+          if (isNew) { 
+            const output = { 
+              hex: addr, 
+              friendly: addr, 
+              from: null, 
+              ton: 0, 
+              dir: 'in', 
+            }; 
+ 
+            const message = JSON.stringify(output); 
+            if (clientsByAddress[addr]) { 
+              for (const ws of clientsByAddress[addr]) { 
+                if (ws.readyState === WebSocket.OPEN) { 
+                  ws.send(message); 
+                  console.log(`💸 ${0} TON → ${addr} `); 
+                } 
+              } 
+            } else { 
+              console.log(`No clients connected for address: ${addr}`); 
+            } 
+ 
+ 
+          } else { 
+ 
+            console.log(`Account ${addr} is in cooldown(checkTransactions)`); 
+          } 
+        } 
+ 
+      } 
+ 
+    }); 
+ 
+    txws.on('error', (error) => { 
+      txws.close(); 
+      // تلاش برای اتصال مجدد در صورت بروز خطا 
+    }); 
+ 
+    txws.on('close', () => { 
+      setTimeout(connectTransactionWS, 1000); // تلاش برای اتصال مجدد در صورت بسته شدن    
+    }); 
+ 
+  } 
+  connectTransactionWS(); 
+} 
+ 
+try { 
+  const addressesString = [...watchedAddresses].join(','); 
+ 
+  startMempoolWebSocket(addressesString); 
+} catch (error) { 
+ 
+} 
+ 
+ 
+const watchedAddressesString = Array.from(watchedAddresses); 
+checkTransactions(watchedAddressesString) 
+چک میکرد روی یکی از ولت ها یک تراکنشی میومد البته بیشتر فکر کنم اتفاقی حالا تراکنش یا اونت های دیگه شروع میکرد اول خبر دادن و بعد ساخت باک ها برای ارسال روی اون ولت این دو تا کد رو هم مثلا برای یک ولت ارجا میکردم این کد let index = 0;
+
+
+const { Worker } = require("worker_threads"); // Import worker_threads
+
+const TonWeb = require("tonweb");
+const { mnemonicToKeyPair } = require("tonweb-mnemonic");
+const WebSocket = require("ws");
+var axios = require("axios").default;
+
+const wallets = [
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+];
+
+const RAddresses = [
+    "UQDMOY7bq539hACyxWRxzUTAWw7I3K5NCncXWb0RKxUgDrcd",
+    "UQCc1QIRY-guQVarUMj6HVPX5e9LPOba4uYTrqEH3yB2g1SX",
+    "UQBsREb1Tz-j9b6-hxjh-Nwrgh0o2AMYhogHeP-SH-WGO8nM",
+    "UQAYfh838RD2_hRH8EcIElla1woQzLG1gn5cUppZFJfnRzom",
+    "UQAzZ8pFzda4UAx_qeqme0b8bRPTHeQIfQ-wg9LOgZVpWvKq",
+    "UQBw_PBL8gCVzT3KSEMPP84L70kMpxhL0_b_fHeKrEd2f7EP",
+];
+
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const main = async (mnemonic, reciverAddress, i) => {
+  const key = await mnemonicToKeyPair(mnemonic.split(" "));
+  const secretkey = key.secretKey;
+  const tonweb = new TonWeb(
+    new TonWeb.HttpProvider("https://toncenter.com/api/v2/jsonRPC", {
+      apiKey:
+        "[KEY-REDACTED]",
+    })
+  );
+
+  const walletID = "D" + i;
+  const WalletClass = tonweb.wallet.all["v4R2"];
+  const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+  const walletAddress = await wallet.getAddress();
+
+  console.log(
+    "Wallet Address " +
+      walletID +
+      " : " +
+      walletAddress.toString(false, false, false)
+  );
+  console.log("workchain : ", walletAddress.wc);
+  let toncenterBOCs = [];
+  let toncenterindex = 0;
+  let tonapiBOCs = [];
+  let tonapiIndex = 0;
+  let tempBOCss = [];
+  let remainingTime = 0; // زمان باقی‌مانده از اجرای تابع (بر حسب ثانیه)
+  let intervalIdsend = null; // مرجع برای interval ارسال
+
+  let currentIndex = 0;
+  const API_KEYS = [
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+    "Bearer [KEY-REDACTED]",
+  ];
+  let apiKeyIndex = 0;
+
+  let activeWorker = null; // متغیری برای ذخیره مرجع ورکر
+
+  let isSending = false; // وضعیت ارسال
+
+  const startWorker = (
+    secretkey,
+    reciverAddress,
+    startPayloadCounter,
+    endPayloadCounter,
+    publicKey
+  ) => {
+    activeWorker = new Worker("./BOCArray-worker.js", {
+      workerData: {
+        secretkey,
+        reciverAddress,
+        startPayloadCounter,
+        endPayloadCounter,
+        publicKey,
+      },
+    });
+
+    activeWorker.on("message", (message) => {
+      if (message.success) {
+        tempBOCss = message.bocArray; // ذخیره آرایه جدید
+        toncenterBOCs = tempBOCss;
+        tonapiBOCs = tempBOCss;
+        
+
+        // console.log(
+        //   `✅ Received new BOCs array with ${toncenterBOCs.length} items`
+        // );
+      } else {
+        console.error("❌ Worker error:", message.error);
+      }
+    });
+
+    activeWorker.on("error", (err) => {
+      console.error("❌ Worker encountered an error:", err.message);
+    });
+
+    activeWorker.on("exit", (code) => {
+      if (code !== 0) {
+        console.error(`❌ Worker stopped with exit code ${code}`);
+      } else {
+        console.log("✅ Worker exited successfully");
+      }
+    });
+
+    // ارسال پیام به ورکر برای شروع تولید هر ۶۰ ثانیه
+    activeWorker.postMessage({ mode: "interval", interval: 2000 });
+  };
+
+  const plustonapiindex = async () => {
+    tonapiIndex++;
+    if (tonapiIndex >= tonapiBOCs.length) tonapiIndex = 0;
+    return tonapiBOCs[tonapiIndex];
+  };
+
+  const plustoncenterindex = async () => {
+    toncenterindex++;
+    if (toncenterindex >= toncenterBOCs.length) toncenterindex = 0;
+    return toncenterBOCs[toncenterindex];
+  };
+
+
+      /**
+   * ارسال BOC به TonAPI با هدر و رفتار دقیق شبیه اپلیکیشن موبایلی
+   * @param {string} boc - داده‌ی BOC به‌صورت رشته
+   */
+      const sendBocLikeMobileApp = async (boc) => {
+          const url = 'https://tonapiio.mytonwallet.org/v2/blockchain/message';
+          const origin = 'https://mytonwallet.local'; 
+       
+          const headersCommon = { 
+              'Accept': '*/*', 
+              'Accept-Encoding': 'gzip, deflate', 
+              'Accept-Language': 'en-US,en;q=0.9', 
+              'Cache-Control': 'max-age=0', 
+              'Connection': 'keep-alive', 
+              'Content-Type': 'application/json', 
+              'Host': 'tonapiio.mytonwallet.org', 
+              'Origin': origin, 
+              'Referer': origin + '/348.fc06f1672e420ff3e08a.js', 
+              'Sec-Fetch-Dest': 'empty', 
+              'Sec-Fetch-Mode': 'cors', 
+              'Sec-Fetch-Site': 'cross-site', 
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 7.1.2; ASUS_I003DD Build/N2G48H; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/83.0.4103.120 Mobile Safari/537.36', 
+              'X-App-Origin': origin, 
+              'X-Requested-With': 'org.mytonwallet.app' 
+          }; 
+       
+          // // شبیه‌سازی درخواست OPTIONS قبل از POST 
+          // try { 
+          //     await axios.options(url, { 
+          //         headers: { 
+          //             ...headersCommon, 
+          //             'Access-Control-Request-Method': 'POST', 
+          //             'Access-Control-Request-Headers': 'content-type,x-app-origin' 
+          //         } 
+          //     }); 
+          // } catch (e) { 
+          //     console.warn('OPTIONS request failed (may be ignored):', e?.response?.status || e?.message); 
+          // } 
+       
+          // ارسال درخواست POST با BOC 
+          try { 
+              const response = await axios.post(url, JSON.stringify({ boc }), { 
+                  headers: headersCommon 
+              }); 
+              console.log('TonAPI response:', response.data); 
+          } catch (e) { 
+              console.error('TonAPI POST failed:', e?.response?.data || e?.message); 
+          } 
+      } 
+       
+  const send = async () => { 
+    try { 
+      if (toncenterBOCs.length === 0) { 
+        console.log("⏳ Waiting for toncenterBOCs to be ready..."); 
+        return; // اگر آرایه خالی است، ارسال را متوقف کن 
+      } 
+ 
+      // const boc = toncenterBOCs[currentIndex]; // دریافت خانه فعلی از آرایه 
+      // await sendBocLikeMobileApp(boc); // ارسال خانه به API 
+      // console.log(`✅ Sent BOC at index ${currentIndex}:`); 
+ 
+      // currentIndex++; // حرکت به خانه بعدی 
+      // if (currentIndex >= toncenterBOCs.length) { 
+      //     currentIndex = 0; // بازگشت به ابتدای آرایه 
+      // } 
+ 
+      plustoncenterindex().then(async (res) => { 
+        await sendBocLikeMobileApp(res).then((res) => { 
+          console.log("Time repeat : ", Date.now()); 
+        }); 
+      }); 
+    } catch (e) { 
+      const errorMessage = e?.response?.data?.error || e.message; 
+      console.error("Failed in myapi:", errorMessage); 
+    } 
+  }; 
+ 
+  const runOperationsFor35Seconds = async () => { 
+    console.log("Start sending at:", Date.now()); 
+    apiKeyIndex = 0; 
+    isSending = true; // شروع ارسال 
+    remainingTime = 35; 
+ 
+    // ارسال پیام به ورکر برای تولید هر ۲ ثانیه 
+    startWorker(secretkey, reciverAddress, 2000000, 4000000, key.publicKey); 
+ 
+    const waitForToncenterBOCs = () => { 
+      if (toncenterBOCs.length > 0) { 
+        console.log("✅ toncenterBOCs is ready. Starting send interval..."); 
+        intervalIdsend = setInterval(send, 20); // شروع ارسال 
+      } else { 
+        console.log("⏳ Waiting for toncenterBOCs to be ready..."); 
+        setTimeout(waitForToncenterBOCs, 100); // هر 100 میلی‌ثانیه بررسی می‌کند 
+      } 
+    }; 
+ 
+    waitForToncenterBOCs(); // بررسی مقداردهی toncenterBOCs 
+ 
+    const countdownInterval = setInterval(() => { 
+        remainingTime--; 
+        if (remainingTime <= 0) { 
+            clearInterval(countdownInterval); // توقف شمارش معکوس 
+            clearInterval(intervalIdsend); 
+            isSending = false; // پایان ارسال 
+ 
+            // متوقف کردن ورکر 
+            if (activeWorker) { 
+                console.log("Stopping worker..."); 
+                activeWorker.terminate(); 
+                activeWorker = null; // پاک کردن مرجع ورکر 
+            } 
+            console.log("Transfer completed, stopping intervals at:", Date.now()); 
+        } 
+    }, 1000); 
+ 
+  }; 
+ 
+  let ws; 
+  const startWebSocket = () => { 
+    const addressHex = walletAddress 
+      .toString(false, false, false) 
+      .toUpperCase(); 
+    let heartbeatInterval; 
+ 
+    const connect = () => { 
+      if (ws) { 
+        try { 
+          ws.removeAllListeners(); 
+          ws.terminate(); 
+        } catch (err) { 
+          console.error("Error cleaning up previous ws:", err.message); 
+        } 
+        clearInterval(heartbeatInterval); 
+      } 
+ 
+      console.log("Connecting to WebSocket..."); 
+      ws = new WebSocket("ws://localhost:7980"); 
+ 
+      ws.on("open", () => { 
+        console.log("✅ WebSocket connected"); 
+ 
+        // ارسال آدرس بعد از اتصال 
+        setTimeout(() => { 
+          ws.send(JSON.stringify({ address: addressHex })); 
+          console.log("📨 Address sent:", addressHex); 
+        }, 100); 
+ 
+        // Heartbeat: ارسال ping برای زنده نگه داشتن اتصال 
+        heartbeatInterval = setInterval(() => { 
+          if (ws.readyState !== WebSocket.OPEN) { 
+            console.warn("⚠️ WebSocket seems dead. Reconnecting..."); 
+            try { 
+              ws.terminate(); 
+            } catch (_) {} 
+            connect(); 
+          } else { 
+            ws.ping(); 
+            //console.log("📤 Ping sent"); 
+          } 
+        }, 20000); // هر ۲۰ ثانیه یک بار 
+      }); 
+ 
+      // اگر سرور به ping پاسخ بده 
+      ws.on("pong", () => { 
+        //console.log('📥 Pong received'); 
+      }); 
+ 
+      ws.on("message", async (data) => { 
+        try { 
+          const message = JSON.parse(data); 
+                    console.log('📩 Received message:', message); 
+                    remainingTime = 35; 
+ 
+                    if (!isSending) { 
+                        await runOperationsFor35Seconds(); 
+                    } 
+        } catch (err) { 
+          console.error("❌ Failed to parse message:", err); 
+        } 
+      }); 
+ 
+      ws.on("close", () => { 
+        console.warn("❗ WebSocket closed. Reconnecting in 1s..."); 
+        clearInterval(heartbeatInterval); 
+        setTimeout(connect, 1000); 
+      }); 
+ 
+      ws.on("error", (err) => { 
+        console.error("🚫 WebSocket error:", err.message); 
+        ws.close(); 
+      }); 
+    }; 
+ 
+    connect(); 
+  }; 
+ 
+ 
+  startWebSocket(); 
+}; 
+ 
+ 
+main(wallets[index], RAddresses , index); 
+ و این کد 
+let index = 0;
+
+
+const { Worker } = require('worker_threads'); // Import worker_threads
+const TonWeb = require('tonweb');
+const { mnemonicToKeyPair } = require("tonweb-mnemonic");
+const WebSocket = require('ws');
+var axios = require("axios").default;
+
+const wallets = [
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    '[SEED-REDACTED]',
+    "[SEED-REDACTED]",
+    "[SEED-REDACTED]",
+];
+
+const RAddresses = [
+    "UQCiXAo2_cwlkpX-jAjcVABbU2wOyvbk-xqx48Om05Qm9aMe",
+    "UQBo-z_RA1usuyBUicNc6B_odnYERspOc_MC29_pYF6ZXbnf",
+    "UQDf2Nb0tGF5qyHYYLrLxFvyg4hlQI3J1yBhRt7yUf6aGqiL",
+    "UQBl7YUmndbV0HD5LYQYJbiyTuh-zPut9Pm2EKgvFWpMCtMW",
+    "UQBv_Z6sxGQ6TOnEuFsm-QExNboeMP97GmVW1IFNKsX_0cWb",
+    "UQBKpgtRpeZU1RQLrR1JVpYADob1PuAgwl2KOHBejWrh5pDo",
+]; 
+
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const main = async (mnemonic, reciverAddress, i) => {
+    const key = await mnemonicToKeyPair(mnemonic.split(" "));
+    const secretkey = key.secretKey;
+    const toncenter_API_KEYS = [
+        "[KEY-REDACTED]",
+        "[KEY-REDACTED]",
+    ];
+    let toncenterapiindex = 0;
+    const tonweb = new TonWeb(new TonWeb.HttpProvider("https://toncenter.com/api/v2/jsonRPC", {
+        apiKey: "[KEY-REDACTED]"
+    }));
+    const walletID = "D" + i;
+    const WalletClass = tonweb.wallet.all["v4R2"];
+    const wallet = new WalletClass(tonweb.provider, { publicKey: key.publicKey });
+    const walletAddress = await wallet.getAddress();
+
+    console.log("Wallet Address " + walletID + " : " + walletAddress.toString(false, false, false));
+    console.log("workchain : ", walletAddress.wc);
+    let toncenterBOCs = [];
+    let tonapiBOCs = [];
+    let tonapiIndex = 0;
+    let toncenterindex = 0;
+    let tempBOCss = [];
+    let remainingTime = 0; // زمان باقی‌مانده از اجرای تابع (بر حسب ثانیه)
+    let intervalIdsend = null; // مرجع برای interval ارسال
+
+    const API_KEYS = [
+        "Bearer [KEY-REDACTED]",
+        "Bearer [KEY-REDACTED]",
+        "Bearer [KEY-REDACTED]",
+    ];
+    let apiKeyIndex = 0;
+
+    let activeWorker = null; // متغیری برای ذخیره مرجع ورکر
+
+    let isSending = false; // وضعیت ارسال
+
+    const startWorker = (secretkey, reciverAddress, startPayloadCounter, endPayloadCounter, publicKey) => {
+        activeWorker = new Worker('./BOCArray-worker.js', {
+            workerData: { secretkey, reciverAddress, startPayloadCounter, endPayloadCounter, publicKey }
+        });
+    
+        activeWorker.on('message', (message) => {
+            if (message.success) {
+                tempBOCss = message.bocArray; // ذخیره آرایه جدید
+                toncenterBOCs = tempBOCss;
+                tonapiBOCs = tempBOCss;
+                
+               // console.log(`✅ Received new BOCs array with ${toncenterBOCs.length} items`);
+            } else {
+                console.error("❌ Worker error:", message.error);
+            }
+        });
+    
+        activeWorker.on('error', (err) => {
+            console.error("❌ Worker encountered an error:", err.message);
+        });
+    
+        activeWorker.on('exit', (code) => {
+            if (code !== 0) {
+                console.error(`❌ Worker stopped with exit code ${code}`);
+            } else {
+                console.log("✅ Worker exited successfully");
+            }
+        });
+    
+        // ارسال پیام به ورکر برای شروع تولید هر ۶۰ ثانیه
+        activeWorker.postMessage({ mode: 'interval', interval: 45000 });
+    };
+    const TonapiRequest = (boc) => {
+        const currentKey = API_KEYS[apiKeyIndex % API_KEYS.length]; // چرخش در API Key ها
+        apiKeyIndex++;
+
+        axios.post('https://tonapi.io/v2/blockchain/message', { "boc": boc }, {
+            headers: {
+                authorization: currentKey,
+                'content-type': 'application/json',
+            }
+        }).catch(e => {
+            console.log("Failed to send TonapiRequest:", e?.response?.data);
+        });
+    };
+
+
+    const toncenter = async (boc) => {
+        const currentKey = toncenter_API_KEYS[toncenterapiindex % toncenter_API_KEYS.length];  // چرخش در API Key ها
+        toncenterapiindex++;
+        try {
+            await axios.post('https://toncenter.com/api/v2/jsonRPC', { 
+                "id": 1, 
+                "jsonrpc": "2.0", 
+                "method": "sendBoc", 
+                "params": { 
+                    "boc": boc 
+                } 
+            }, { 
+                headers: { 
+                    "X-API-Key": currentKey, 
+                    'content-type': 'application/json', 
+                } 
+            }); 
+            for (let i = 0; i < 20; i++) { 
+                plustonapiindex().then((res) => { 
+                    TonapiRequest(res); 
+                }); 
+            } 
+        } catch (e) { 
+          //  console.log("Failed to send ToncenterRequest:", e?.response?.data); 
+        } 
+    }; 
+ 
+    const plustonapiindex = async () => { 
+        tonapiIndex++; 
+        if (tonapiIndex >= tonapiBOCs.length) tonapiIndex = 0; 
+        return tonapiBOCs[tonapiIndex]; 
+    }; 
+ 
+    const plustoncenterindex = async () => { 
+        toncenterindex++; 
+        if (toncenterindex >= toncenterBOCs.length) toncenterindex = 0; 
+        return toncenterBOCs[toncenterindex]; 
+    }; 
+ 
+ 
+    const send = async () => { 
+        try { 
+            if (toncenterBOCs.length === 0) { 
+                console.log("⏳ Waiting for toncenterBOCs to be ready..."); 
+                return; // اگر آرایه خالی است، ارسال را متوقف کن 
+            } 
+ 
+            plustoncenterindex().then(async (res) => { 
+                await toncenter(res).then((res) => { 
+ 
+                   // console.log("Time repeat : ", Date.now()); 
+                }); 
+            }); 
+ 
+ 
+        } catch (e) { 
+            const errorMessage = e?.response?.data || e?.message; 
+            console.error("Failed in myapi:", errorMessage); 
+        } 
+    }; 
+ 
+ 
+    const runOperationsFor35Seconds = async () => { 
+        console.log("Start sending at:", Date.now()); 
+        apiKeyIndex = 0; 
+        isSending = true; // شروع ارسال 
+        remainingTime = 35; 
+ 
+ 
+            // ارسال پیام به ورکر برای تولید هر ۲ ثانیه 
+    activeWorker.postMessage({ mode: 'interval', interval: 2000 }); 
+ 
+        const waitForToncenterBOCs = () => { 
+            if (toncenterBOCs.length > 0) { 
+                console.log("✅ toncenterBOCs is ready. Starting send interval..."); 
+                intervalIdsend = setInterval(send, 5); // شروع ارسال 
+            } else { 
+                console.log("⏳ Waiting for toncenterBOCs to be ready..."); 
+                setTimeout(waitForToncenterBOCs, 100); // هر 100 میلی‌ثانیه بررسی می‌کند 
+            } 
+        }; 
+ 
+        
+        waitForToncenterBOCs(); // بررسی مقداردهی toncenterBOCs 
+ 
+        const countdownInterval = setInterval(() => { 
+            remainingTime--; 
+            if (remainingTime <= 0) { 
+                clearInterval(countdownInterval); // توقف شمارش معکوس 
+                clearInterval(intervalIdsend); 
+                isSending = false; // پایان ارسال 
+ 
+                // ارسال پیام به ورکر برای بازگشت به تولید هر ۶۰ ثانیه 
+                activeWorker.postMessage({ mode: 'interval', interval: 45000 }); 
+                console.log("Transfer completed, stopping intervals at:", Date.now()); 
+            } 
+        }, 1000); 
+ 
+    }; 
+ 
+    let ws; 
+    const startWebSocket = () => { 
+        const addressHex = walletAddress.toString(false, false, false).toUpperCase(); 
+        let heartbeatInterval; 
+ 
+        const connect = () => { 
+            if (ws) { 
+                try { 
+                    ws.removeAllListeners(); 
+                    ws.terminate(); 
+                } catch (err) { 
+                    console.error("Error cleaning up previous ws:", err.message); 
+                } 
+                clearInterval(heartbeatInterval); 
+            } 
+ 
+            console.log("Connecting to WebSocket..."); 
+            ws = new WebSocket('ws://localhost:7980'); 
+ 
+            ws.on('open', () => { 
+                console.log('✅ WebSocket connected'); 
+ 
+                // ارسال آدرس بعد از اتصال 
+                setTimeout(() => { 
+                    ws.send(JSON.stringify({ address: addressHex })); 
+                    console.log('📨 Address sent:', addressHex); 
+                }, 100); 
+ 
+                // Heartbeat: ارسال ping برای زنده نگه داشتن اتصال 
+                heartbeatInterval = setInterval(() => { 
+                    if (ws.readyState !== WebSocket.OPEN) { 
+                        console.warn("⚠️ WebSocket seems dead. Reconnecting..."); 
+                        try { 
+                            ws.terminate(); 
+                        } catch (_) { } 
+                        connect(); 
+                    } else { 
+                        ws.ping(); 
+                        //console.log("📤 Ping sent"); 
+                    } 
+                }, 20000); // هر ۲۰ ثانیه یک بار 
+            }); 
+ 
+            // اگر سرور به ping پاسخ بده 
+            ws.on('pong', () => { 
+                //console.log('📥 Pong received'); 
+            }); 
+ 
+            ws.on('message', async (data) => { 
+                try { 
+                    const message = JSON.parse(data); 
+                    console.log('📩 Received message:', message); 
+                    remainingTime = 35; 
+ 
+                    if (!isSending) { 
+                        await runOperationsFor35Seconds(); 
+                    } 
+ 
+                } catch (err) { 
+                    console.error("❌ Failed to parse message:", err); 
+                } 
+            }); 
+ 
+            ws.on('close', () => { 
+                console.warn("❗ WebSocket closed. Reconnecting in 1s..."); 
+                clearInterval(heartbeatInterval); 
+                setTimeout(connect, 1000); 
+            }); 
+ 
+            ws.on('error', (err) => { 
+                console.error("🚫 WebSocket error:", err.message); 
+                ws.close(); 
+            }); 
+        }; 
+ 
+        connect(); 
+    }; 
+ 
+    startWorker(secretkey, reciverAddress, 500000, 1000000, key.publicKey);    
+    startWebSocket(); 
+}; 
+ 
+ 
+main(wallets[index], RAddresses, index); هر کدام با یک api کار میکردن ..البته من چون میخواستم هر چی api و سایت مختلف بود بکار بندازم که بلاخره یکیش سریع ترین جواب رو بده و اون ولت کل موجودیش برداشت بشه وومن این کد هایی که تو جت های قبلی فرستادم و الان فرستادم چون قبلا نوشتم خیلی وقته نگاشون نکردم یادم نمیاد دقیقا چیکارا کردم توشون ..ولی اگر بخوای یک منطق کلی که بهش رسیدم که بتونم با سریع ترین روش تشخیص بدم و منطق اینکه چجور به سریع ترین روش کل موجودی رو برداشت کنم تو چت بعدی یک ویس کامل برات توضیح میدم که با تست هایی که قلا انجام دادم و چیزهایی که یادم میاد رو برات یک توضیح بدم ..و اگر دیگه چیز هایی دیگه ای مونده راجع به اهداف ساختار و کلا هر چیزی که میخوام از ساخت پروزه رو برات توضیح بدم رو بگو تا بعد از اون ویس برات ویس بگیرم و بفرستم
+
