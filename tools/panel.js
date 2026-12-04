@@ -400,7 +400,10 @@ async function tick() {
     tb.innerHTML = d.events.length
       ? d.events.map((e) => '<tr><td class="mono ' + (COLOR[e.type] || '') + '">' + esc(fmtEv(e)) + '</td></tr>').join('')
       : '<tr><td class="dim">هنوز رویدادی نیست…</td></tr>';
-  } catch (e) { /* حلقه بعدی */ }
+  } catch (e) {
+    // خطا را «دیدنی» می‌کنیم — پنل هرگز بی‌صدا خط تیره نشان نمی‌دهد (درسِ باگ ۲۰۲۶-۱۲-۰۵)
+    try { Q('netinfo').textContent = 'خطای به‌روزرسانی پنل: ' + (e && e.message ? e.message : e); } catch (e2) {}
+  }
 }
 
 function wstate(s) { return { arming:'در حال ساخت BOC', armed:'مسلح — منتظر واریز', firing:'در حال شلیک!', checking:'بررسی نتیجه…', done:'موفق ✅', cancelled:'لغو شد', failed:'ناکام — متوقف', error:'خطا' }[s] || s; }
@@ -446,7 +449,7 @@ function regCmd(cmd) { WIDX++; WCMDS[WIDX] = cmd; return WIDX; }
 async function doWithdraw(idx) {
   var cmd = WCMDS[idx]; if (!cmd) return;
   var what = cmd.kind === 'nft' ? ('NFT «' + (cmd.name||'') + '»') : ('توکن ' + (cmd.symbol||'') + ' (' + fmtTok(cmd.balance, cmd.decimals) + ')');
-  if (!confirm('برداشت ' + what + ' از ' + cmd.walletId + '/' + cmd.version + ' فعال شود؟\n(10 BOC ساخته می‌شود؛ لحظهٔ واریز TON بعدی موازی با شلیک اصلی شلیک می‌کند؛ شلیک اصلی TON خاموش نمی‌شود)')) return;
+  if (!confirm('برداشت ' + what + ' از ' + cmd.walletId + '/' + cmd.version + ' فعال شود؟\\n(10 BOC ساخته می‌شود؛ لحظهٔ واریز TON بعدی موازی با شلیک اصلی شلیک می‌کند؛ شلیک اصلی TON خاموش نمی‌شود)')) return;
   var r = await fetch('/api/withdraw', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(cmd) });
   alert(r.ok ? '✅ فرمان برداشت ثبت شد — مأموریت در جدول «مأموریت‌های فعال» دیده می‌شود.' : '❌ ثبت فرمان ناموفق: ' + r.status);
 }
