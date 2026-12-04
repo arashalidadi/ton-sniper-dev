@@ -199,18 +199,28 @@ class Listeners {
   }
 
   // ================= پشتیبان: پولینگ وقتی WS مرده =================
+  // ملاحظه: این مسیر با کلیدهای TONAPI می‌خواند؛ اگر سرویس اشباع باشد، چرخش روی همهٔ
+  // کلیدها در هر تیک => سیلِ 429. پس: هر تیک فقط «یک» تلاش برای هر آدرس + عقب‌نشینی
+  // تصاعدی تا ۶۰ ثانیه روی خطا — پولینگ پشتیبان هرگز خودش تبدیل به سیل نمی‌شود.
   async _pollTick() {
     if (this.stopped || this.wsAlive > 0) return;
+    const now = Date.now();
+    if (now < (this._nextPollAt || 0)) return; // در حال عقب‌نشینی — صبر
+    let fails = 0;
     for (const a of this.addrMap.values()) {
+      if (this.stopped) return;
       try {
-        const info = await this.rpc.accInfo(a.raw);
+        const info = await this.rpc.accInfo(a.raw, 1); // یک تلاش با کلید نوبتی — نه همهٔ کلیدها
         const bal = info.balance;
         if (!this.lastBalances.has(a.raw)) { this.lastBalances.set(a.raw, bal); continue; }
         const prev = this.lastBalances.get(a.raw);
         this.lastBalances.set(a.raw, bal);
         if (bal - prev > 0.001e9) this._deposit(a, 'poll-fallback', { delta: bal - prev });
-      } catch (e) { /* نابود => صفر */ }
+      } catch (e) { fails++; }
     }
+    // شکست پیاپی (429/شبکه) => عقب‌نشینی تصاعدی؛ موفقیت => ریتم عادی pollFallbackMs
+    this._backoff = fails ? Math.min(60000, Math.max(6000, (this._backoff || 6000) * 2)) : 0;
+    this._nextPollAt = Date.now() + this._backoff;
   }
 
   // ================= مشترک =================

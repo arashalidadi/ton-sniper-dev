@@ -9,7 +9,8 @@
  *    (پروانه: networkGlobalId مین‌نت −۲۳۹، تست‌نت −۳). W5/v5 روی مین‌نت برداشت شد ⇒ صحت.
  *  • seqno=0 (اکانت نابود/ناموجود): پیام stateInit دارد => هرگز منقضی نمی‌شود؛
  *    همان پیام هم‌زمان deploy + برداشت است.
- *  • seqno>0: پیام بعد از ~۶۰ ثانیه منقضی می‌شود → استخر بازسازی دوره‌ای می‌شود.
+ *  • seqno>0: پیام تا BOC_VALID_SEC (۶۰۰ ثانیه) اعتبار دارد → بازسازی دوره‌ای هر activeMs
+ *    (۴۸۰ ثانیه — از config STABILITY.POOL.activeMs).
  *  • sendMode 128+32 (160): کل موجودی می‌رود و اکانت نابود می‌شود (مدل ولت همیشه‌خالی).
  *  • مقصد باید RAW باشد ("0:hex") تا bounce نشود.
  *  • کامنت و مقصد از «منبع» (source) هر بار تازه گرفته می‌شوند — نه در ساخت builder ثابت‌اند.
@@ -21,6 +22,16 @@ const { WalletContractV5R1 } = require('@ton/ton');
 const { external, beginCell, storeMessage, internal, Address, toNano } = require('@ton/core');
 
 const TON = 1e9;
+
+/**
+ * عمر پیام‌های استخر (ثانیه): پیام seqno>0 بعد از این مدت منقضی می‌شود.
+ * قبلاً ۶۰ ثانیه بود و استخرها مجبور بودند هر ۴۰ ثانیه «همه» BOCها را دور بریزند
+ * و از نو بسازند (۱۵ استخر × ۳۰۱ BOC ≈ ۶۰ ثانیه CPUِ خالص در هر موج — غیرممکن؛
+ * استخرها هیچ‌وقت پر نمی‌شدند و چرخهٔ بی‌پایان بازسازی راه می‌افتاد).
+ * حالا ۶۰۰ ثانیه اعتبار دارد و بازسازی هر ۴۸۰ ثانیه — CPU: ~۱۲٪ یک هسته.
+ * روی اسنیپ اثری ندارد: شلیک لحظهٔ واریز است؛ اعتبارِ بیشتر فقط یعنی استخرِ آمادهٔ بیشتر.
+ */
+const BOC_VALID_SEC = 600;
 
 /** کلید از سید ۱۲/۲۴ کلمه‌ای — هر دو با الگوریتم استاندارد اکوسیستم TON */
 async function keyPairOf(mnemonic) {
@@ -77,6 +88,7 @@ async function createBuilder({ mnemonic, version, net }) {
         seqno,
         payload: comment,
         sendMode: 128 + 32,
+        expireAt: Math.floor(Date.now() / 1e3) + BOC_VALID_SEC, // اعتبار طولانی — استخر پر می‌ماند
       });
       const query = await q.getQuery();
       return {
@@ -96,7 +108,7 @@ async function createBuilder({ mnemonic, version, net }) {
     async function build({ destRaw, comment }, seqno) {
       const body = wallet.createTransfer({
         seqno,
-        timeout: Math.floor(Date.now() / 1e3) + 60, // پیام فعال ۶۰ ثانیه مثل v4
+        timeout: Math.floor(Date.now() / 1e3) + BOC_VALID_SEC, // اعتبار ۶۰۰ ثانیه مثل v3/v4
         secretKey: key.secretKey,
         sendMode: 128 + 32,
         messages: [internal({ to: Address.parseRaw(destRaw), value: toNano('0.01'), bounce: false, body: comment })],

@@ -6,8 +6,9 @@
  *    اگر حلقهٔ رویداد عقب افتاد، تیک بعدی جبران می‌کند ⇒ تعداد نهایی دقیق.
  *  • توکن هر شلیک از فرماندار گرفته می‌شود ⇒ با چند انفجار هم‌زمان، سقف کلیدها
  *    عادلانه تقسیم می‌شود و هیچ 429ی در کار نیست.
- *  • باگ Toncenter نسخهٔ قبل: params به‌شکل شیء {boc} می‌رفت و ۹۹٪ پاسخ 500 بود؛
- *    قالب درست jsonRPC آرایه است: params:[boc] ⇒ حالا هر ۳۰rps واقعاً می‌رسد.
+ *  • باگ Toncenter (اصلاح واقعی 2026-12-04 با تست مستقیم): قالب jsonRPC — params باید
+ *    «شیء» باشد: params:{boc:...}. نسخهٔ قبل به‌اشتباه آرایه params:[boc] را «درست» می‌دانست
+ *    و پاسخ 422 «params must contain an object» می‌گرفت؛ یعنی همهٔ شلیک‌های TC از دست می‌رفت.
  *  • 429/403 ⇒ کلید تا cooldown کنار می‌رود (فرماندار)؛ هیچ شلیکی به کلید بنچ‌شده نمی‌رود.
  *  • abortAllState: اگر N شلیک اول همه «وضعیت‌ردشده» بود (seqno کهنه) → انفجار زود بسته
  *    می‌شود تا بودجهٔ کلیدها هدر نرود؛ استخر تازه و مسیر refire کار ادامه را می‌دهد.
@@ -117,8 +118,8 @@ class Burster {
     const url = isTA ? this.endpoints.tonapiSend : this.endpoints.toncenterRPC;
     const body = isTA
       ? { boc: item.boc }
-      // اصلاح باگ 500: قالب jsonRPC درست — params آرایه است
-      : { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: [item.boc] };
+      // قالب درست jsonRPC: params «شیء» است — آرایه [boc] پاسخ 422 می‌دهد (تست واقعی 2026-12-04)
+      : { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: { boc: item.boc } };
     const headers = isTA
       ? { authorization: 'Bearer ' + token.key, 'content-type': 'application/json' }
       : { 'X-API-Key': token.key, 'content-type': 'application/json' };

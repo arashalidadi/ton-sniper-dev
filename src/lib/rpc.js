@@ -2,9 +2,17 @@
  * lib/rpc.js — فراخوان‌های RPC با چرخش کلید و عبور از کلید خراب
  *  (همهٔ کاربردها خارج از مسیر داغ‌اند: seqno استخر، پولینگ پشتیبان، بررسی نتیجهٔ برداشت)
  *
- *  • accInfo(addr)  → TONAPI REST: {balance, status} با چرخش کلید TONAPI
- *  • seqno(addr)    → Toncenter runGetMethod با چرخش کلید Toncenter
- *  • sendBoc(boc)   → ارسال برای ابزارها (fund) با چرخش هر دو سرویس
+ *  • قالب jsonRPC تون‌سنتر — اثبات‌شده با تست واقعی (2026-12-04، testnet):
+ *      runGetMethod → params: {address, method, stack}   «شیء» — نه آرایه!
+ *      sendBoc      → params: {boc}                      «شیء» — نه آرایه!
+ *    params آرایه‌ای پاسخ 422 «params must contain an object» می‌دهد (همان خطای گزارش کاربر).
+ *    منبع مرجع: HttpProvider تون‌وب (کد قدیمیِ خود کاربر) دقیقاً همین قالبِ شیء را می‌فرستد.
+ *  • accInfo(addr, tries?) → TONAPI REST: {balance, status} با چرخش کلید TONAPI
+ *    tries=1 برای پولینگ پشتیبان (یک تلاش به‌ازای هر تیک — نه چرخش روی همهٔ کلیدها).
+ *  • seqno(addr) → Toncenter runGetMethod؛ خطای شبکه => throw (صفرِ جعلی ممنوع —
+ *    استخر هرگز با seqno اشتباه پر نمی‌شود).
+ *  • sendBoc(boc) → ارسال برای ابزارها (fund) با چرخش هر دو سرویس.
+ *  • شمارندهٔ نرخ پس‌زمینه (rates) برای نمایش در پنل — فقط شمارش در حافظه، هزینهٔ صفر.
  */
 const axios = require('axios');
 const https = require('https');
@@ -19,14 +27,40 @@ class RpcPool {
     this.tcIdx = 0;
     this.timeoutMs = timeoutMs || 10000;
     this.agent = new https.Agent({ keepAlive: true, maxSockets: 16 });
+    this._sec = new Map(); // sec -> {ta, tc} — نرخ درخواست‌های پس‌زمینه برای پنل
+  }
+
+  _bump(tag) {
+    const s = Math.floor(Date.now() / 1000);
+    const r = this._sec.get(s) || { ta: 0, tc: 0 };
+    r[tag]++;
+    this._sec.set(s, r);
+    if (this._sec.size > 60) {
+      const cutoff = s - 45;
+      for (const k of this._sec.keys()) if (k < cutoff) this._sec.delete(k);
+    }
+  }
+
+  /** میانگین ۱۰ ثانیهٔ اخیر: {ta, tc} درخواست پس‌زمینه بر ثانیه */
+  rates() {
+    const now = Math.floor(Date.now() / 1000);
+    let ta = 0, tc = 0, n = 0;
+    for (let i = now - 9; i <= now; i++) {
+      const r = this._sec.get(i);
+      if (r) { ta += r.ta; tc += r.tc; n++; }
+    }
+    n = n || 1;
+    return { ta: +(ta / n).toFixed(1), tc: +(tc / n).toFixed(1) };
   }
 
   // ---------- TONAPI REST ----------
-  async accInfo(addr) {
+  async accInfo(addr, tries) {
+    const max = tries || Math.max(1, this.taKeys.length);
     let lastErr = null;
-    for (let t = 0; t < Math.max(1, this.taKeys.length); t++) {
+    for (let t = 0; t < max; t++) {
       const key = this.taKeys[this.taIdx % Math.max(1, this.taKeys.length)];
       this.taIdx++;
+      this._bump('ta');
       try {
         const r = await axios.get(`${this.endpoints.tonapiRest}/blockchain/accounts/${addr}`, {
           headers: key ? { authorization: 'Bearer ' + key } : {},
@@ -49,6 +83,7 @@ class RpcPool {
     for (let t = 0; t < Math.max(1, this.tcKeys.length); t++) {
       const key = this.tcKeys[this.tcIdx % Math.max(1, this.tcKeys.length)];
       this.tcIdx++;
+      this._bump('tc');
       try {
         const r = await axios.post(this.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method, params }, {
           headers: { 'X-API-Key': key || '', 'content-type': 'application/json' },
@@ -57,7 +92,7 @@ class RpcPool {
           validateStatus: () => true,
         });
         if (r.status === 429 || r.status === 403) { lastErr = new Error('toncenter ' + r.status); continue; }
-        if (r.status >= 300) { lastErr = new Error('toncenter ' + r.status); continue; }
+        if (r.status >= 300) { lastErr = new Error('toncenter ' + r.status + ' ' + String((r.data && r.data.error) || '').slice(0, 60)); continue; }
         if (r.data && r.data.error) { lastErr = new Error('toncenter rpc ' + (r.data.error.message || r.data.error.code)); continue; }
         return r.data.result;
       } catch (e) { lastErr = e; }
@@ -65,17 +100,19 @@ class RpcPool {
     throw lastErr || new Error('toncenter unreachable');
   }
 
-  /** seqno اکانت؛ اکانت نابود/ناموجود => 0 */
+  /**
+   * seqno اکانت؛ اکانت نابود/ناموجود => 0 (پاسخ بدون stack = واقعاً صفر).
+   * خطای شبکه/سرویس => throw — صفرِ جعلی هرگز برنمی‌گردد (BOC اشتباه ساخته نشود).
+   */
   async seqno(addr) {
-    try {
-      const res = await this._tc('runGetMethod', [{ address: addr, method: 'seqno', stack: [] }]);
-      if (!res || !res.stack || !res.stack.length) return 0;
-      const cell = res.stack[0] && res.stack[0][1];
-      if (cell === undefined || cell === null) return 0;
-      const hex = typeof cell === 'string' ? cell : (cell.bytes || '');
-      const v = parseInt(hex, 16);
-      return Number.isFinite(v) ? v : 0;
-    } catch (e) { return 0; }
+    // قالب درست: params شیء است — آرایه پاسخ 422 «params must contain an object» می‌دهد
+    const res = await this._tc('runGetMethod', { address: addr, method: 'seqno', stack: [] });
+    if (!res || !res.stack || !res.stack.length) return 0;
+    const cell = res.stack[0] && res.stack[0][1];
+    if (cell === undefined || cell === null) return 0;
+    const hex = typeof cell === 'string' ? cell : (cell.bytes || '');
+    const v = parseInt(hex, 16);
+    return Number.isFinite(v) ? v : 0;
   }
 
   /** ارسال BOC برای ابزارها — اول TONAPI بعد Toncenter؛ هر کدام با چرخش کلید */
@@ -97,8 +134,8 @@ class RpcPool {
       const key = this.tcKeys[this.tcIdx % Math.max(1, this.tcKeys.length)];
       this.tcIdx++;
       try {
-        // قالب درست jsonRPC: params آرایه است (params: [boc]) — باگ 500 نسخهٔ قبل همین بود
-        const r = await axios.post(this.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: [boc] }, {
+        // قالب درست jsonRPC: params شیء {boc} — آرایه 422 می‌دهد (تست واقعی 2026-12-04)
+        const r = await axios.post(this.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: { boc } }, {
           headers: { 'X-API-Key': key || '', 'content-type': 'application/json' },
           httpsAgent: this.agent, timeout: 15000, validateStatus: () => true,
         });

@@ -54,7 +54,7 @@ class Health {
         events: this.listeners.events,
         lastEventAt: this.listeners.lastMsgAt,
         ...s,
-        version: '3.0.0',
+        version: '3.1.1',
       };
       const tmp = this.statusFile + '.tmp';
       require('fs').writeFileSync(tmp, JSON.stringify(payload));

@@ -564,7 +564,8 @@ class WithdrawManager {
       const info = await this._tonapiGet('/accounts/' + addr);
       return { bal: Number(info.balance || 0), via: 'tonapi' };
     } catch (e) {
-      const res = await this.rpc._tc('runGetMethod', [{ address: addr, method: 'get_balance', stack: [] }]);
+      // قالب درست jsonRPC: params شیء — آرایه 422 «params must contain an object» می‌دهد
+      const res = await this.rpc._tc('runGetMethod', { address: addr, method: 'get_balance', stack: [] });
       const cell = res && res.stack && res.stack[0] && res.stack[0][1];
       const hex = typeof cell === 'string' ? cell : (cell && (cell.bytes || cell.hex)) || '0x0';
       let n = 0;

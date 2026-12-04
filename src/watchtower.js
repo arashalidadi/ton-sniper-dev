@@ -111,6 +111,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         source,
         rpc,
         logj,
+        activeMs: cfg.STABILITY.POOL.activeMs,
         onReady: (tag, size, target) => {
           if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
         },
@@ -263,6 +264,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
       burstsActive: burster.active.size,
       events: listeners.events,
+      rpcRates: rpc.rates(), // نرخ درخواست‌های پس‌زمینه (TA/TC بر ثانیه) — نمایش در پنل
       withdraw: withdraw.summary(),
     }),
     alerts,

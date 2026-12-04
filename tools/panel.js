@@ -37,7 +37,7 @@ const STATUS = path.join(LOGDIR, 'status.json');
 const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
 
 const BAL = {
-  refreshSec: (PANEL.balanceRefreshSec || 15),
+  refreshSec: (PANEL.balanceRefreshSec || 60),
   slices: Math.max(1, PANEL.balanceSlices || 3),
   keys: (PANEL.balanceKeys || []), // شناسه‌های کلید TONAPI برای پنل (خالی = همه)
 };
@@ -117,11 +117,16 @@ async function pollAddr(view, v, entry) {
   const rec = balances.byAddr[addr.friendly] || (balances.byAddr[addr.friendly] = { at: 0, ton: null, jettons: [], nfts: [], err: null });
   try {
     const raw = addr.raw.replace(':', '%3A');
+    // سه درخواست برای هر آدرس — همین حداقل است (داکیومنت TONAPI):
+    //  • /accounts/{id}          → موجودی TON
+    //  • /accounts/{id}/jettons  → «همهٔ» توکن‌ها در یک درخواست (پاسخ: balances)
+    //  • /accounts/{id}/nfts     → «همهٔ» NFTها در یک درخواست (پاسخ: nft_items)
     const info = await tonapiGet('/accounts/' + raw);
     rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
     try {
-      const jt = await tonapiGet('/accounts/' + raw + '/jettons');
-      rec.jettons = (jt && jt.jettons || []).map((x) => ({
+      const jt = await tonapiGet('/accounts/' + raw + '/jettons?limit=1000');
+      // فیلد پاسخ طبق داکیومنت «balances» است (نسخهٔ قبل «jettons» می‌خواند و همیشه خالی می‌افتاد)
+      rec.jettons = ((jt && (jt.balances || jt.jettons)) || []).map((x) => ({
         balance: Number(x.balance || 0),
         symbol: x.jetton && (x.jetton.symbol || x.jetton.name) || '?',
         decimals: Number(x.jetton && x.jetton.decimals) || 0,
@@ -132,7 +137,7 @@ async function pollAddr(view, v, entry) {
       })).filter((x) => x.balance > 0);
     } catch (e) { rec.jettons = rec.jettons || []; }
     try {
-      const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false');
+      const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false&limit=1000');
       rec.nfts = (nf && nf.nft_items || []).map((x) => ({
         address: x.address,
         name: (x.metadata && (x.metadata.name || x.metadata['name'])) || 'NFT',
@@ -148,30 +153,67 @@ async function pollAddr(view, v, entry) {
   }
 }
 
+// آدرس‌هایی که همین چند ثانیهٔ اخیر رویشان واریز/شلیک/برداشت دیده شده —
+// موجودی‌شان فوری تازه می‌شود (دیدِ «همان لحظه»؛ بدون نیاز به صبر تا نوبت پولینگ)
+function recentActiveAddrs() {
+  const out = new Set();
+  try {
+    const st = readStatus();
+    const net = st && st.net ? st.net : (cfg.NETWORK || 'testnet');
+    const file = path.join(LOGDIR, `watchtower-${net}.jsonl`);
+    if (!fs.existsSync(file)) return out;
+    const fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(65536, size);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    fs.closeSync(fd);
+    const lines = buf.toString('utf8').split('\n').filter(Boolean);
+    const cutoff = Date.now() - 45000;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let r = null;
+      try { r = JSON.parse(lines[i]); } catch (e) { continue; }
+      if (!r || !r.ts || r.ts < cutoff) break;
+      if (['deposit', 'withdrawn', 'refire', 'no-withdrawal'].includes(r.type) && r.walletId && r.version) {
+        const w = walletsView.find((x) => x.id === r.walletId);
+        const a = w && w.versions && w.versions[r.version];
+        if (a) out.add(a.friendly);
+      }
+    }
+  } catch (e) { /* پنل نباید خودش را بشکند */ }
+  return out;
+}
+
 async function pollTick() {
   if (polling) return;
   polling = true;
   try {
     const st = readStatus();
     if (!burstActive(st)) {
+      const urgent = recentActiveAddrs(); // آدرس‌های فعال اخیر => تازه‌سازی فوری
       // فقط یک نوبت از کل آدرس‌ها را هر بار تازه می‌کنیم (سربار کم؛ مکث در انفجار)
       const todo = [];
+      const stale = [];
       for (const view of walletsView) {
         for (const v of Object.keys(view.versions)) {
           const addr = view.versions[v];
-          if (!balances.byAddr[addr.friendly] || Date.now() - (balances.byAddr[addr.friendly].at || 0) > BAL.refreshSec * 1000) {
-            todo.push([view, v]);
-          }
+          const rec = balances.byAddr[addr.friendly];
+          const old = !rec || Date.now() - (rec.at || 0) > BAL.refreshSec * 1000;
+          if (old) stale.push([view, v]);
+          else if (urgent.has(addr.friendly) && Date.now() - (rec.at || 0) > 4000) todo.push([view, v]);
         }
       }
-      const slice = todo.slice(0, Math.max(1, Math.ceil(todo.length / BAL.slices)));
-      await Promise.all(slice.map(([view, v]) => pollAddr(view, v)));
+      const slice = stale.slice(0, Math.max(1, Math.ceil(stale.length / BAL.slices)));
+      todo.push(...slice);
+      await Promise.all(todo.map(([view, v]) => pollAddr(view, v)));
     }
   } catch (e) { /* حلقهٔ بعدی */ }
   balances.ts = Date.now();
   polling = false;
 }
-setInterval(() => { pollTick().catch(() => {}); }, Math.max(5, Math.round(BAL.refreshSec / BAL.slices)) * 1000).unref();
+// تیک ۵ ثانیه‌ای: نشانی‌های کهنه (>۶۰ثانیه) در هر تیک فقط ۱/۳شان تازه می‌شوند
+// و آدرس‌های دارای رویداد تازه (واریز/شلیک) فوری — میانگین: کمتر از ۱ درخواست بر ثانیه
+setInterval(() => { pollTick().catch(() => {}); }, 5000).unref();
 
 // ---------- وضعیت برداشت‌ها ----------
 function readWJobs() {
@@ -294,6 +336,7 @@ const PAGE = `<!doctype html>
   <div class="card"><b>انفجار فعال</b><div class="v" id="burst">—</div><div class="dim" id="events"></div></div>
   <div class="card"><b>انفجارهای اخیر</b><div class="v" id="aggN">—</div><div class="dim" id="aggD"></div></div>
   <div class="card"><b>برداشت TON / شلیک مجدد</b><div class="v" id="wr">—</div><div class="dim">در همین پنجرهٔ لاگ</div></div>
+  <div class="card"><b>درخواست‌های پس‌زمینه</b><div class="v" id="rpc">—</div><div class="dim">TONAPI / Toncenter در ثانیه (خارج از انفجار)</div></div>
 </div>
 
 <h2>🪙 برداشت توکن / NFT — مأموریت‌های فعال</h2>
@@ -340,6 +383,8 @@ async function tick() {
     Q('aggN').textContent = d.agg.bursts;
     Q('aggD').textContent = d.agg.fired + ' درخواست | ok ' + d.agg.ok + ' | 429: ' + d.agg.rl429 + (d.agg.rl429 ? ' ⚠' : ' ✓');
     Q('wr').textContent = d.agg.wins + ' ✅ / ' + d.agg.refires + ' 🔁';
+    const rr = s && s.rpcRates ? s.rpcRates : null;
+    Q('rpc').textContent = rr ? (rr.ta + ' / ' + rr.tc) : '—';
     // مأموریت‌های برداشت فعال
     const wj = d.withdraw || { active: [], history: [] };
     const act = wj.active || [];
@@ -490,7 +535,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/status') {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(apiPayload()));
     return;
   }
@@ -504,7 +549,7 @@ const server = http.createServer((req, res) => {
       '<h2>دسترسی به پنل نیازمند توکن است</h2><p>آدرس درست: <code>http://HOST:PORT/?token=XXXX</code> — توکن در config بخش PANEL است.</p></body></html>');
     return;
   }
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(PAGE);
 });
 
