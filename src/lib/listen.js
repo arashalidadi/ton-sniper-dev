@@ -73,7 +73,9 @@ class Listeners {
       console.log(`[WS] tonapi mempool وصل شد (${this.net})`);
       ws.send(JSON.stringify({
         id: 1, jsonrpc: '2.0', method: 'subscribe_mempool',
-        params: [this._rawList()],
+        // قالب رسمی TONAPI: یک رشتهٔ واحد «accounts=a,b,c» داخل آرایه — نه آدرس‌های خام.
+        // آدرس خام => پاسخ «failed to process params» (نه error) و اتصال بیکار=>قطع.
+        params: ['accounts=' + this._rawList().join(',')],
       }));
       this._pingTa = setInterval(() => { try { ws.ping(); } catch (e) {} }, 20000);
     });
@@ -86,19 +88,30 @@ class Listeners {
         console.log(`[WS] tonapi error: ${JSON.stringify(msg).slice(0, 160)}`);
         return;
       }
-      if (msg.id === 1 || msg.operation) return;
+      // پاسخ subscribe با result حاوی «failed» یعنی اشتراک برقرار نشده (نه خطای پروتکل).
+      // بدون این چک، اتصال «وصل» به‌نظر می‌رسد ولی هیچ رویدادی نمی‌آید.
+      if (msg.id === 1) {
+        if (typeof msg.result === 'string' && /fail|error|invalid/i.test(msg.result)) {
+          console.log(`[WS] tonapi subscribe رد شد: ${msg.result.slice(0, 160)} — اتصال بسته و با کلید بعدی تلاش می‌شود`);
+          ws.close();
+        } else {
+          console.log(`[WS] tonapi subscribe تأیید شد: ${String(msg.result).slice(0, 80)}`);
+        }
+        return;
+      }
+      if (msg.operation) return;
       if (msg.method !== 'mempool_message' || !msg.params) return;
       this._handleTa(msg.params);
     });
     ws.on('error', () => { try { ws.close(); } catch (e) {} });
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
       if (this._pingTa) clearInterval(this._pingTa);
       if (opened) this.wsAlive = Math.max(0, this.wsAlive - 1);
       this.lastWsDeadAt = Date.now();
       if (this.stopped) return;
       const next = (keyPos + 1) % this.taKeys.length;
       this.taBackoff = Math.min(this.taBackoff * 2, 30000);
-      console.log(`[WS] tonapi قطع شد — اتصال با کلید پشتیبان #${next} تا ${this.taBackoff}ms`);
+      console.log(`[WS] tonapi قطع شد (code=${code}${reason && reason.length ? ' reason=' + String(reason).slice(0, 120) : ''}) — اتصال با کلید پشتیبان #${next} تا ${this.taBackoff}ms`);
       setTimeout(() => this._connectTa(next), this.taBackoff);
     });
   }
@@ -166,14 +179,14 @@ class Listeners {
       this._handleTc(msg);
     });
     ws.on('error', () => { try { ws.close(); } catch (e) {} });
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
       if (this._pingTc) clearInterval(this._pingTc);
       if (opened) this.wsAlive = Math.max(0, this.wsAlive - 1);
       this.lastWsDeadAt = Date.now();
       if (this.stopped) return;
       const next = (keyPos + 1) % this.tcKeys.length;
       this.tcBackoff = Math.min(this.tcBackoff * 2, 30000);
-      console.log(`[WS] toncenter قطع شد — اتصال با کلید پشتیبان #${next} تا ${this.tcBackoff}ms`);
+      console.log(`[WS] toncenter قطع شد (code=${code}${reason && reason.length ? ' reason=' + String(reason).slice(0, 120) : ''}) — اتصال با کلید پشتیبان #${next} تا ${this.tcBackoff}ms`);
       setTimeout(() => this._connectTc(next), this.tcBackoff);
     });
   }

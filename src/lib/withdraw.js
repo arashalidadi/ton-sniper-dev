@@ -58,7 +58,11 @@ function commentCellTonCore(text) {
   return beginCell().storeUint(0, 32).storeStringTail(text).endCell();
 }
 
-/** بدنهٔ انتقال جتون — الگوی اثبات‌شدهٔ کدهای قبلی کاربر (tonweb) */
+/** بدنهٔ انتقال جتون — طبق TEP-74:
+ *  transfer#0f8a7ea5 query_id:uint64 amount:(VarUInteger 16) destination:MsgAddress
+ *    response_destination:MsgAddress custom_payload:(Maybe ^Cell)
+ *    forward_ton_amount:(VarUInteger 16) forward_payload:(Either Cell ^Cell)
+ *  نکته: بیت custom_payload باید همیشه نوشته شود (0 = ندارد)؛ جا افتادنش کل بدنه را شیفت می‌دهد. */
 function jettonBodyTonWeb({ queryId, amount, toAddr, respAddr, forwardTon, comment }) {
   const b = new TonWeb.boc.Cell();
   b.bits.writeUint(OP_JETTON_TRANSFER, 32);
@@ -66,9 +70,10 @@ function jettonBodyTonWeb({ queryId, amount, toAddr, respAddr, forwardTon, comme
   b.bits.writeCoins(amount);
   b.bits.writeAddress(new TonWeb.utils.Address(toAddr));
   b.bits.writeAddress(new TonWeb.utils.Address(respAddr));
+  b.bits.writeBit(0);                 // custom_payload: None
   b.bits.writeCoins(forwardTon);
   const cc = commentCellTonWeb(comment);
-  if (cc) { b.bits.writeBit(1); b.refs.push(cc); } else { b.bits.writeBit(0); }
+  if (cc) { b.bits.writeBit(1); b.refs.push(cc); } else { b.bits.writeBit(0); } // forward_payload: ^Cell | empty
   return b;
 }
 
@@ -80,21 +85,25 @@ function jettonBodyTonCore({ queryId, amount, toAddr, respAddr, forwardTon, comm
     .storeCoins(amount)
     .storeAddress(Address.parseRaw(toAddr))
     .storeAddress(Address.parseRaw(respAddr))
+    .storeBit(0)                       // custom_payload: None
     .storeCoins(forwardTon)
-    .storeMaybeRef(commentCellTonCore(comment))
+    .storeMaybeRef(commentCellTonCore(comment)) // forward_payload
     .endCell();
 }
 
-/** بدنهٔ انتقال NFT (tonweb) — الگوی getnft.js خود کاربر */
+/** بدنهٔ انتقال NFT (tonweb) — طبق TEP-62:
+ *  transfer#5fcc3d14 query_id:uint64 new_owner:MsgAddress response_destination:MsgAddress
+ *    custom_payload:(Maybe ^Cell) forward_amount:(VarUInteger 16) forward_payload:(Either Cell ^Cell) */
 function nftBodyTonWeb({ queryId, newOwner, respAddr, forwardTon, comment }) {
   const b = new TonWeb.boc.Cell();
   b.bits.writeUint(OP_NFT_TRANSFER, 32);
   b.bits.writeUint(queryId, 64);
   b.bits.writeAddress(new TonWeb.utils.Address(newOwner));
   b.bits.writeAddress(new TonWeb.utils.Address(respAddr));
+  b.bits.writeBit(0);                 // custom_payload: None
   b.bits.writeCoins(forwardTon);
   const cc = commentCellTonWeb(comment);
-  if (cc) { b.bits.writeBit(1); b.refs.push(cc); } else { b.bits.writeBit(0); }
+  if (cc) { b.bits.writeBit(1); b.refs.push(cc); } else { b.bits.writeBit(0); } // forward_payload
   return b;
 }
 
@@ -105,8 +114,9 @@ function nftBodyTonCore({ queryId, newOwner, respAddr, forwardTon, comment }) {
     .storeUint(queryId, 64)
     .storeAddress(Address.parseRaw(newOwner))
     .storeAddress(Address.parseRaw(respAddr))
+    .storeBit(0)                       // custom_payload: None
     .storeCoins(forwardTon)
-    .storeMaybeRef(commentCellTonCore(comment))
+    .storeMaybeRef(commentCellTonCore(comment)) // forward_payload
     .endCell();
 }
 
@@ -359,7 +369,15 @@ class WithdrawManager {
       job.seqno = seqno;
       job.neverExpire = seqno === 0;
       const forwardTon = TonWeb.utils.toNano(this.cfgW.forwardTon);
-      const valueTon = TonWeb.utils.toNano(this.cfgW.valueTon);
+      const acc = await this.rpc.accInfo(ctx.addressRaw);
+      const walletTon = Math.max(0, Number(acc.balance || 0));
+      if (walletTon < Math.round(this.cfgW.minGasTon * TON)) {
+        throw new Error(`گاز ولت کم است (${(walletTon / TON).toFixed(5)} TON < ${this.cfgW.minGasTon}) — با واریز بعدی تلاش می‌شود`);
+      }
+      // sendMode: ولتِ تازه‌ساخته (seqno=0 / nonexist) => 128+32+2 (کل موجودی + destroy)
+      // ولتِ فعال => 3 (کارمزد جدا از مقدار؛ استاندارد TON Keeper).
+      const sendMode = seqno === 0 ? 128 + 32 + 2 : 3;
+      const valueTon = seqno === 0 ? BigInt(walletTon) : toNano(this.cfgW.valueTon);
       const bocs = [];
       for (let i = 0; i < this.cfgW.poolSize; i++) {
         const { destRaw, comment } = this.source.next();
@@ -375,7 +393,7 @@ class WithdrawManager {
             amount: valueTon,
             seqno,
             payload: body,
-            sendMode: 128 + 32 + 2,
+            sendMode,
           });
           const query = await q.getQuery();
           item = { boc: TonWeb.utils.bytesToBase64(await query.toBoc(false)), hash: TonWeb.utils.bytesToHex(await query.hash()), dest: destRaw, comment, seqno };
@@ -387,10 +405,11 @@ class WithdrawManager {
             seqno,
             timeout: Math.floor(Date.now() / 1e3) + 60,
             secretKey: ctx.keyPair.secretKey,
-            sendMode: 128 + 32 + 2,
+            sendMode,
             messages: [internal({
               to: Address.parseRaw(job.kind === 'jetton' ? job.jettonWallet : job.nft),
-              value: toNano(this.cfgW.valueTon), bounce: false, body,
+              value: valueTon, // کل موجودی ولت (nanoton bigint) — با sendMode 128 هماهنگ
+              bounce: false, body,
             })],
           });
           const ext = external({ to: ctx.wallet.address, init: seqno === 0 ? ctx.wallet.init : null, body: transfer });
@@ -558,21 +577,23 @@ class WithdrawManager {
   }
 
   // ---------- REST با چرخش کلید ----------
-  /** موجودی جتون‌ولت: اول TONAPI REST؛ اگر نشد، Toncenter get_balance (پشتیبان مطمئن) */
+  /** موجودی جتون‌ولت (واحد خام توکن):
+   *  ۱) TONAPI /accounts/{jettonWallet} → فیلد balance برای قرارداد جتون‌ولت = موجودی توکن
+   *     (اثبات‌شده روی جتون‌ولت واقعی: 19797758 در حالی که get_wallet_data exit_code=-13 داد).
+   *  ۲) پشتیبان: TEP-74 get_wallet_data با runGetMethod (فقط اگر exit_code===0 — عدد stack در
+   *     exit_code غیرصفر آشغال است، همان درس باگ seqno). */
   async _jettonBal(addr) {
     try {
       const info = await this._tonapiGet('/accounts/' + addr);
-      return { bal: Number(info.balance || 0), via: 'tonapi' };
-    } catch (e) {
-      // قالب درست jsonRPC: params شیء — آرایه 422 «params must contain an object» می‌دهد
-      const res = await this.rpc._tc('runGetMethod', { address: addr, method: 'get_balance', stack: [] });
-      if (!res || res.exit_code !== 0) return { bal: 0, via: 'toncenter' }; // حساب uninit/نابود => موجودی صفر (عدد stack در این حالت آشغال است)
-      const cell = res && res.stack && res.stack[0] && res.stack[0][1];
-      const hex = typeof cell === 'string' ? cell : (cell && (cell.bytes || cell.hex)) || '0x0';
-      let n = 0;
-      try { n = Number(BigInt(String(hex).startsWith('0x') ? String(hex) : '0x' + String(hex))); } catch (_) { n = 0; }
-      return { bal: n, via: 'toncenter' };
-    }
+      if (info && !info.notFound && Number(info.balance || 0) > 0) return { bal: Number(info.balance), via: 'tonapi' };
+    } catch (e) { /* پشتیبان */ }
+    const res = await this.rpc._tc('runGetMethod', { address: addr, method: 'get_wallet_data', stack: [] });
+    if (!res || res.exit_code !== 0) return { bal: 0, via: 'toncenter' };
+    const cell = res.stack && res.stack[0] && res.stack[0][1];
+    const hex = typeof cell === 'string' ? cell : (cell && (cell.bytes || cell.hex)) || '0x0';
+    let n = 0;
+    try { n = Number(BigInt(String(hex).startsWith('0x') ? String(hex) : '0x' + String(hex))); } catch (_) { n = 0; }
+    return { bal: n, via: 'toncenter' };
   }
 
   async _tonapiGet(pathname, allowNotFound) {
