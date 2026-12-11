@@ -626,7 +626,7 @@ function diagPayload() {
       firstFire: f.sentT || f.ts, ms: (f.sentT || f.ts) - d.ts, plannedT: f.plannedT || null });
   }
   return {
-    now: Date.now(), net: cfg.NETWORK, mode: cfg.MODE, file,
+    now: Date.now(), net: cfg.NETWORK, mode: cfg.MODE, commit: require('../src/lib/version').GIT_SHA, file,
     lines: rows.length,
     fireKinds: kinds,
     latencies: lat.slice(-12),

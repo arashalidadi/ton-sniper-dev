@@ -7,9 +7,13 @@
 #
 #   bash deploy/sync-fork.sh                 # remote=origin (فورک تو)، شاخه پیش‌فرض
 #   bash deploy/sync-fork.sh origin main     # دلخواه
+#   bash deploy/sync-fork.sh --also-main     # همان کد را روی main فورک هم بگذار
+#                                            #   (اگر Railway سرویس را روی «main» ساخته)
 #   UPSTREAM_URL=... bash deploy/sync-fork.sh
 set -euo pipefail
 
+ALSO_MAIN=0
+if [ "${1:-}" = "--also-main" ]; then ALSO_MAIN=1; shift; fi
 REMOTE="${1:-origin}"
 BRANCH="${2:-arena/89d8054c-ton-sniper-dev}"
 UPSTREAM_URL="${UPSTREAM_URL:-https://github.com/arashalidadi/ton-sniper-dev.git}"
@@ -33,6 +37,11 @@ git checkout -B "$BRANCH" "upstream/$BRANCH"
 
 echo "→ push به فورک ($REMOTE/$BRANCH)"
 git push -f "$REMOTE" "$BRANCH"
+
+if [ "$ALSO_MAIN" = "1" ]; then
+  echo "→ همان کد روی main فورک هم می‌رود (تا اگر Railway روی main است، همان را ببیند)"
+  git push -f "$REMOTE" "$BRANCH:main"
+fi
 
 echo "✅ فورک همگام شد. Railway با همین push خودش دیپلوی می‌کند (نیازی به فورک/سرویس جدید نیست)."
 echo "   اگر سرویس Railway به شاخهٔ دیگری وصل است، در Settings → Source همان شاخهٔ بالا را انتخاب کن."

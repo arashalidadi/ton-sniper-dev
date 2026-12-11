@@ -39,7 +39,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
 
 (async () => {
   console.log('='.repeat(78));
-  console.log(`  TON-SNIPER — حالت: ${MODE.toUpperCase()} | شبکه: ${NET.toUpperCase()} | شروع...`);
+  console.log(`  TON-SNIPER — حالت: ${MODE.toUpperCase()} | شبکه: ${NET.toUpperCase()} | کد: ${require('./lib/version').GIT_SHA} | شروع...`);
   console.log('='.repeat(78));
 
   // ---------- ۰) تقسیم ولت‌ها بین چند سرور (اختیاری) ----------

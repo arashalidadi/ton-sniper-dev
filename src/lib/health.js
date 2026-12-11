@@ -55,6 +55,7 @@ class Health {
         lastEventAt: this.listeners.lastMsgAt,
         // حافظه: بعد از رفع باگ cons-string و امضای بومی، heap پایدار ~۳۰–۵۰MB است.
         // اگر روزی از ~۳۰۰MB گذشت یعنی جایی رشدِ کنترل‌نشده داریم (هشدار در لاگ).
+        commit: require('./version').GIT_SHA,
         heapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
         rssMB: Math.round(process.memoryUsage().rss / 1048576),
         ...s,
