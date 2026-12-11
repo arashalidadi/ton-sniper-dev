@@ -78,3 +78,25 @@ node tools/selftest.js
 - هرگز از `npx pnpm`/نسخهٔ ناسازگار مدیربسته استفاده نکنید؛ این پروژه npm با package-lock است.
 - sandbox دیتونا دیسک موقت دارد — config و سیدها را پس از هر ری‌استارت sandbox دوباره منتقل کنید و نسخهٔ پشتیوان محلی داشته باشید.
 - روی سرور دوم با کلیدهای مشترک TONAPI/Toncenter: سقف‌ها را بین سرورها تقسیم کنید تا 429 نشود (INSTALL.md §۶).
+
+## ۵) به‌روزرسانی پروداکشن با تغییرات یک برنچ (بدون merge دردسر)
+
+پروداکشن را با merge/cherry-pick دست نزنید؛ اسکریپت زیر **فقط فایل‌های تغییریافتهٔ** یک برنچ را
+با پشتیبان‌گیری و چک سینتکس جای‌گزین می‌کند و `config.js` (سکرت) را هرگز لمس نمی‌کند:
+
+```bash
+# روی ماشین توسعه: برنچ را بیاورید
+git -C /home/duna/wallet/ton-sniper-dev fetch origin
+git -C /home/duna/wallet/ton-sniper-dev checkout arena/89d8054c-ton-sniper-dev
+git -C /home/duna/wallet/ton-sniper-dev pull
+
+# نمایش تغییرات (بدون نوشتن) — بعد اعمال + ری‌استارت
+bash /home/duna/wallet/ton-sniper-dev/deploy/update-prod.sh --check
+bash /home/duna/wallet/ton-sniper-dev/deploy/update-prod.sh --restart
+```
+
+- پیش‌فرض‌ها: `--prod /home/duna/wallet/ton-sniper-prod` و `--from /home/duna/wallet/ton-sniper-dev`.
+- اگر پروداکشن خودش به origin دسترسی دارد: `bash deploy/update-prod.sh --restart` (برنچ را fetch می‌کند).
+- پشتیبان هر اجرا: `logs/deploy-backups/<timestamp>/` — برگشت: `bash deploy/update-prod.sh --restore <timestamp>`.
+- اگر در فایل‌ها خطای سینتکس باشد، همه‌چیز خودکار به نسخهٔ قبل برمی‌گردد (پروداکشن خراب نمی‌ماند).
+- `config.js` دست نمی‌خورد؛ فقط مقادیر مؤثر `PANEL` را چاپ می‌کند (مثلاً بازهٔ جتون/NFT).
