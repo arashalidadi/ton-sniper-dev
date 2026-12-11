@@ -21,7 +21,7 @@ class KeyBudget {
     this.totalCap = this.entries.reduce((s, e) => s + e.cap, 0);
     this.effectiveRps = Math.min(targetRps, this.totalCap);
     this.allocation = this._apportion();
-    if (this.entries.length === 0) throw new Error('هیچ کلید فعالی برای این شبکه نیست');
+    if (this.entries.length === 0 && targetRps > 0) throw new Error('هیچ کلید فعالی برای این شبکه نیست');
   }
 
   /** توزیع متناسب با سقف‌ها؛ سقف هر کلید هرگز رد نمی‌شود */

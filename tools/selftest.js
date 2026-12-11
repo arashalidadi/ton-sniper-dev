@@ -35,7 +35,7 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
   ok(wordsOk, 'طول سیدها (۱۲/۲۴) و سازگاری listen/fire درست');
   // فقط نسخه‌هایی که در ALL_VERSIONS اعلام شده‌اند لازم است شنیده شوند
   // (configهایی که v5 را کامل کنار گذاشته‌اند نباید قرمز شوند)
-  const mustListen = cfg.ALL_VERSIONS || ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
+  const mustListen = cfg.WATCHED || cfg.ALL_VERSIONS || ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
   ok(mustListen.every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), `پوشش نسخه‌های ALL_VERSIONS (${mustListen.join(', ')}) در گوش‌دادن`);
   ok(cfg.DEST.single && cfg.DEST.single.startsWith('0:'), 'مقصد single فرم RAW است (bounce نمی‌شود)');
 

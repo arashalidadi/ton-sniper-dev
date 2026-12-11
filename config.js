@@ -25,47 +25,53 @@ const MODE = process.env.SNIPER_MODE || 'production';
 const NETWORK = MODE === 'production' ? 'mainnet' : 'testnet';
 
 // ─────────── ۲) نسخه‌های ولت ───────────
-const ALL_VERSIONS = ['v3R2', 'v4R2', 'v5R1'];
+//  ALL_VERSIONS = همهٔ نسخه‌هایی که برنامه پشتیبانی می‌کند (v3R1 به‌تازگی اضافه شده)
+//  WATCHED      = نسخه‌هایی که «این دستهٔ ولت‌ها» رویشان گوش داده می‌شود و از آن‌ها شلیک
+//                 می‌شود. v5R1 عمداً بیرون است: برداشت از v5 (۲FA) ممکن نیست، پس نه
+//                 گوش دادن لازم است نه شلیک. هر ولت می‌تواند لیست خودش را داشته باشد
+//                 (مثلاً یک ولت خاص روی v5 هم گوش بدهد/شلیک کند).
+const ALL_VERSIONS = ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
+const WATCHED = ['v3R1', 'v3R2', 'v4R2'];
 
 // ─────────── ۳) ولت‌های ۲۴ کلمه‌ای تحت نظارت ───────────
 const WALLETS_24 = [
-  { id: 'W01', mnemonic: 'trick curve best traffic goose lion either replace flip busy hand wave taste reform exhibit feel above ladder spell imitate prosper believe comfort trumpet', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W02', mnemonic: 'during six shoot copy resource can abandon wall glory roast spoon burden scan kiwi sense smile must rival refuse happy betray sweet tray flash', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W03', mnemonic: 'absent battle stamp quit that quick fade over open universe artwork price solar dash gallery left need network cycle blossom target business nothing online', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W04', mnemonic: 'equal army ridge rough option depend possible glue where robot either switch symptom load web okay enforce fresh abuse sting neither two sample ski', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W05', mnemonic: 'sick valid garden barely victory hand hurdle question army universe erupt ceiling city guitar cloud vendor never depth dish pill pepper wool bag slow', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W06', mnemonic: 'real demand record rifle meadow spatial address level inmate upon arch cup narrow scrap day taxi acquire ring length hint amazing abstract find trick', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W07', mnemonic: 'muffin guess nasty present other marble first quarter budget enemy youth rally engage tuition age topple run hard indoor decade draw steel hundred rule', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W08', mnemonic: 'bracket nerve moment dizzy brass company exist club carbon place fox develop weekend tired claw begin ozone category book like review dose foil cheap', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W09', mnemonic: 'shy april dad twelve neutral pony glow setup amateur until prison lamp garment move code abstract bitter answer liberty space horse load daughter hair', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W10', mnemonic: 'alcohol curtain improve produce water slam hedgehog acoustic object bicycle cousin beef gap sustain cinnamon risk ginger scissors timber betray kiwi arctic siege question', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W11', mnemonic: 'vocal vote door swap custom pulp decrease lion cement tank oblige wear group napkin mouse hill lottery rocket process innocent toss six marble power', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W12', mnemonic: 'all wall market fossil spot angry excess airport stereo lady spare explain era dilemma dwarf snack cushion ball general lucky poverty analyst razor fever', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W13', mnemonic: 'help abstract develop shock that behind crater faith boat grace sting two local shield earth possible undo weird chef silk online punch float evil', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W14', mnemonic: 'renew kitchen north piano female wall huge shield present farm hello leader kind maid napkin corn mask hood off rebuild nest oven venture cause', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W15', mnemonic: 'name crawl noble pulse crush tiny host flash dad sure rail powder local engine hour ability ski urge acoustic arch jeans recall noise scan', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W16', mnemonic: 'dawn need leader hope spirit office nothing print march neck control bachelor candy disorder robust caught balance faith window hat minute final coffee problem', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W17', mnemonic: 'occur purchase chef drip cart movie sibling method top priority chest stable device limit enlist bottom voice kite hockey era attack brass tired pyramid', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W18', mnemonic: 'ripple very father cabbage trouble inner swamp tired power leave gain submit drill penalty human turkey envelope minor bronze cinnamon trouble hedgehog school sight', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W19', mnemonic: 'impulse bronze fox acid bus creek amount fluid tool verb silent lesson inspire quit camp problem matter detail picnic anchor topple pen snack melody', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W20', mnemonic: 'hole salon badge earn offer special second hedgehog innocent know razor scissors arch master wasp spare hockey thrive apology praise laugh oak rescue kick', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W21', mnemonic: 'loop movie estate spatial small into tissue often amateur street tonight smooth raise dizzy desert penalty desert south chair old sound prepare left adjust', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W22', mnemonic: 'uphold aim ethics used click diagram among friend veteran boost rocket virus lottery work agent sun pond state chimney unknown drink issue brisk scatter', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W23', mnemonic: 'nasty just truth genre grocery theory key unfold reveal filter safe proof harvest skin satisfy fuel sibling letter garment gift will smart dust super', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W24', mnemonic: 'chair early tip peanut purse old insane drink exotic lyrics amazing demand cruise coil screen hungry riot bridge notable stage dad long nerve tide', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W25', mnemonic: 'address gaze sign merge foster wish direct purity regular place beyond room fringe ramp inquiry certain swing oxygen win draw major tomorrow render unit', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W26', mnemonic: 'caught twin enact awesome slogan emotion goose route lend trigger gown fossil dove rookie ability erase ticket story tray edit wasp pioneer effort symbol', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W27', mnemonic: 'inner color matter solid merge ridge sniff anger puppy tape page area october measure since clerk grant school will opinion report elbow fit sauce', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W28', mnemonic: 'drum sausage dance fold task ivory question bind tower what arena just picture dust yellow drum trouble all output empower present bottom level mix', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W29', mnemonic: 'document congress guard awesome endorse wish utility grab school office sound hair life cotton notice all gauge near genius whale loyal term project body', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W30', mnemonic: 'laugh rough victory punch master liar wear island puppy ride buzz maximum town address lumber glad broken sudden riot hurry kid second shed person', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W31', mnemonic: 'rival evolve improve armed audit cup crater brand add fame hazard twelve minor afford climb recipe portion sock potato rescue clarify wage weekend switch', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W32', mnemonic: 'street solid board street ceiling cotton alone arena best pact suspect rhythm knife bargain myth veteran tide enlist ugly save reveal poem chuckle upset', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W33', mnemonic: 'slice erosion reward chief used join gas sell tail lion army runway alien shadow shrug artist boat agree recipe outdoor torch rule offer avocado', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W34', mnemonic: 'tattoo nerve knee express over economy liar bitter miracle cradle rely stove cactus mountain glimpse flip consider twenty life kind congress forward praise evolve', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W35', mnemonic: 'hidden violin roast strong alien donor victory net gain album jaguar aunt pride female help term fragile sight setup dilemma breeze figure perfect business', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W36', mnemonic: 'pave modify pair later burst trash silly company antique grunt gesture addict wash elbow stage gas crane cliff priority comic analyst twice amount aisle', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
-  { id: 'W37', mnemonic: 'peace mixture fringe gold father festival drink enforce follow fit reunion potato silent push magnet dash multiply oven limb height laugh diamond love awful', listen: ALL_VERSIONS, fire: ['v3R2', 'v4R2'] },
+  { id: 'W01', mnemonic: 'trick curve best traffic goose lion either replace flip busy hand wave taste reform exhibit feel above ladder spell imitate prosper believe comfort trumpet', listen: WATCHED, fire: WATCHED },
+  { id: 'W02', mnemonic: 'during six shoot copy resource can abandon wall glory roast spoon burden scan kiwi sense smile must rival refuse happy betray sweet tray flash', listen: WATCHED, fire: WATCHED },
+  { id: 'W03', mnemonic: 'absent battle stamp quit that quick fade over open universe artwork price solar dash gallery left need network cycle blossom target business nothing online', listen: WATCHED, fire: WATCHED },
+  { id: 'W04', mnemonic: 'equal army ridge rough option depend possible glue where robot either switch symptom load web okay enforce fresh abuse sting neither two sample ski', listen: WATCHED, fire: WATCHED },
+  { id: 'W05', mnemonic: 'sick valid garden barely victory hand hurdle question army universe erupt ceiling city guitar cloud vendor never depth dish pill pepper wool bag slow', listen: WATCHED, fire: WATCHED },
+  { id: 'W06', mnemonic: 'real demand record rifle meadow spatial address level inmate upon arch cup narrow scrap day taxi acquire ring length hint amazing abstract find trick', listen: WATCHED, fire: WATCHED },
+  { id: 'W07', mnemonic: 'muffin guess nasty present other marble first quarter budget enemy youth rally engage tuition age topple run hard indoor decade draw steel hundred rule', listen: WATCHED, fire: WATCHED },
+  { id: 'W08', mnemonic: 'bracket nerve moment dizzy brass company exist club carbon place fox develop weekend tired claw begin ozone category book like review dose foil cheap', listen: WATCHED, fire: WATCHED },
+  { id: 'W09', mnemonic: 'shy april dad twelve neutral pony glow setup amateur until prison lamp garment move code abstract bitter answer liberty space horse load daughter hair', listen: WATCHED, fire: WATCHED },
+  { id: 'W10', mnemonic: 'alcohol curtain improve produce water slam hedgehog acoustic object bicycle cousin beef gap sustain cinnamon risk ginger scissors timber betray kiwi arctic siege question', listen: WATCHED, fire: WATCHED },
+  { id: 'W11', mnemonic: 'vocal vote door swap custom pulp decrease lion cement tank oblige wear group napkin mouse hill lottery rocket process innocent toss six marble power', listen: WATCHED, fire: WATCHED },
+  { id: 'W12', mnemonic: 'all wall market fossil spot angry excess airport stereo lady spare explain era dilemma dwarf snack cushion ball general lucky poverty analyst razor fever', listen: WATCHED, fire: WATCHED },
+  { id: 'W13', mnemonic: 'help abstract develop shock that behind crater faith boat grace sting two local shield earth possible undo weird chef silk online punch float evil', listen: WATCHED, fire: WATCHED },
+  { id: 'W14', mnemonic: 'renew kitchen north piano female wall huge shield present farm hello leader kind maid napkin corn mask hood off rebuild nest oven venture cause', listen: WATCHED, fire: WATCHED },
+  { id: 'W15', mnemonic: 'name crawl noble pulse crush tiny host flash dad sure rail powder local engine hour ability ski urge acoustic arch jeans recall noise scan', listen: WATCHED, fire: WATCHED },
+  { id: 'W16', mnemonic: 'dawn need leader hope spirit office nothing print march neck control bachelor candy disorder robust caught balance faith window hat minute final coffee problem', listen: WATCHED, fire: WATCHED },
+  { id: 'W17', mnemonic: 'occur purchase chef drip cart movie sibling method top priority chest stable device limit enlist bottom voice kite hockey era attack brass tired pyramid', listen: WATCHED, fire: WATCHED },
+  { id: 'W18', mnemonic: 'ripple very father cabbage trouble inner swamp tired power leave gain submit drill penalty human turkey envelope minor bronze cinnamon trouble hedgehog school sight', listen: WATCHED, fire: WATCHED },
+  { id: 'W19', mnemonic: 'impulse bronze fox acid bus creek amount fluid tool verb silent lesson inspire quit camp problem matter detail picnic anchor topple pen snack melody', listen: WATCHED, fire: WATCHED },
+  { id: 'W20', mnemonic: 'hole salon badge earn offer special second hedgehog innocent know razor scissors arch master wasp spare hockey thrive apology praise laugh oak rescue kick', listen: WATCHED, fire: WATCHED },
+  { id: 'W21', mnemonic: 'loop movie estate spatial small into tissue often amateur street tonight smooth raise dizzy desert penalty desert south chair old sound prepare left adjust', listen: WATCHED, fire: WATCHED },
+  { id: 'W22', mnemonic: 'uphold aim ethics used click diagram among friend veteran boost rocket virus lottery work agent sun pond state chimney unknown drink issue brisk scatter', listen: WATCHED, fire: WATCHED },
+  { id: 'W23', mnemonic: 'nasty just truth genre grocery theory key unfold reveal filter safe proof harvest skin satisfy fuel sibling letter garment gift will smart dust super', listen: WATCHED, fire: WATCHED },
+  { id: 'W24', mnemonic: 'chair early tip peanut purse old insane drink exotic lyrics amazing demand cruise coil screen hungry riot bridge notable stage dad long nerve tide', listen: WATCHED, fire: WATCHED },
+  { id: 'W25', mnemonic: 'address gaze sign merge foster wish direct purity regular place beyond room fringe ramp inquiry certain swing oxygen win draw major tomorrow render unit', listen: WATCHED, fire: WATCHED },
+  { id: 'W26', mnemonic: 'caught twin enact awesome slogan emotion goose route lend trigger gown fossil dove rookie ability erase ticket story tray edit wasp pioneer effort symbol', listen: WATCHED, fire: WATCHED },
+  { id: 'W27', mnemonic: 'inner color matter solid merge ridge sniff anger puppy tape page area october measure since clerk grant school will opinion report elbow fit sauce', listen: WATCHED, fire: WATCHED },
+  { id: 'W28', mnemonic: 'drum sausage dance fold task ivory question bind tower what arena just picture dust yellow drum trouble all output empower present bottom level mix', listen: WATCHED, fire: WATCHED },
+  { id: 'W29', mnemonic: 'document congress guard awesome endorse wish utility grab school office sound hair life cotton notice all gauge near genius whale loyal term project body', listen: WATCHED, fire: WATCHED },
+  { id: 'W30', mnemonic: 'laugh rough victory punch master liar wear island puppy ride buzz maximum town address lumber glad broken sudden riot hurry kid second shed person', listen: WATCHED, fire: WATCHED },
+  { id: 'W31', mnemonic: 'rival evolve improve armed audit cup crater brand add fame hazard twelve minor afford climb recipe portion sock potato rescue clarify wage weekend switch', listen: WATCHED, fire: WATCHED },
+  { id: 'W32', mnemonic: 'street solid board street ceiling cotton alone arena best pact suspect rhythm knife bargain myth veteran tide enlist ugly save reveal poem chuckle upset', listen: WATCHED, fire: WATCHED },
+  { id: 'W33', mnemonic: 'slice erosion reward chief used join gas sell tail lion army runway alien shadow shrug artist boat agree recipe outdoor torch rule offer avocado', listen: WATCHED, fire: WATCHED },
+  { id: 'W34', mnemonic: 'tattoo nerve knee express over economy liar bitter miracle cradle rely stove cactus mountain glimpse flip consider twenty life kind congress forward praise evolve', listen: WATCHED, fire: WATCHED },
+  { id: 'W35', mnemonic: 'hidden violin roast strong alien donor victory net gain album jaguar aunt pride female help term fragile sight setup dilemma breeze figure perfect business', listen: WATCHED, fire: WATCHED },
+  { id: 'W36', mnemonic: 'pave modify pair later burst trash silly company antique grunt gesture addict wash elbow stage gas crane cliff priority comic analyst twice amount aisle', listen: WATCHED, fire: WATCHED },
+  { id: 'W37', mnemonic: 'peace mixture fringe gold father festival drink enforce follow fit reunion potato silent push magnet dash multiply oven limb height laugh diamond love awful', listen: WATCHED, fire: WATCHED },
 ];
 
 // ─────────── ۳ب) ولت‌های ۱۲ کلمه‌ای تحت نظارت ───────────
@@ -248,7 +254,10 @@ const STABILITY = {
   //            روی سرور کم‌منبع (Railway/۱ هسته) با ۷۴ استخر، ۴۰۰۰۰ ≈ ۵ هسته؛ ۴۸۰۰۰۰ ≈ ۰.۴
   //  seqnoRecheckMs: بازخوانی seqno هر ۵۵ ثانیه (سقف سخت ۶۰٬۰۰۰) — اگر عوض شده باشد
   //            استخر خودکار بازسازی می‌شود (۱ درخواست در دقیقه به‌ازای هر استخر)
-  POOL: { margin: 40, activeMs: 40000, seqnoRecheckMs: 55000 },
+  //  ۱۱۱ استخر BOC (۳۷ ولت × ۳ نسخه) × ۳۴۰ BOC: یک دور کامل ≈ ۲۶۰ ثانیه CPU.
+  //  با activeMs=40000 این می‌شود ~۶.۵ هسته (روی Railway غیرممکن)؛ با 480000 ≈ ۰.۵۵ هسته
+  //  و همچنان کمتر از اعتبار ۶۰۰ ثانیه‌ای پیام‌های استخر.
+  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,
@@ -304,7 +313,7 @@ const ENDPOINTS = {
 };
 
 module.exports = {
-  MODE, NETWORK, ALL_VERSIONS,
+  MODE, NETWORK, ALL_VERSIONS, WATCHED,
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,

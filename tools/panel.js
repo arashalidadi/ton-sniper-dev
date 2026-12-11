@@ -28,6 +28,7 @@ const https = require('https');
 
 const cfg = require('../config');
 const { deriveAddresses } = require('../src/lib/boc');
+const { createStreamManager } = require('./panel-stream');
 
 const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '0.0.0.0', port: 8899, token: '' };
 // همان تقسیم بین سرورها (SNIPER_WALLETS): پنل هر نمونه فقط ولت‌های همان نمونه را نشان می‌دهد
@@ -42,6 +43,9 @@ const RUNTIME = path.join(__dirname, '..', 'runtime');
 const CMDDIR = path.join(RUNTIME, 'cmd');
 const STATUS = path.join(LOGDIR, 'status.json');
 const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
+try { fs.mkdirSync(LOGDIR, { recursive: true }); fs.mkdirSync(RUNTIME, { recursive: true }); } catch (e) { /* */ }
+// ارسال مداوم (پروسهٔ فرزند tools/stream.js) — پنل خودش هیچ درخواستی به شبکه نمی‌زند
+const streams = createStreamManager({ root: path.join(__dirname, '..'), logDir: LOGDIR, cfg });
 
 const BAL = {
   // ۰ = کاملاً خاموش: پنل هیچ درخواست موجودی/جتون/NFT نمی‌زند (فقط وضعیت و لاگ‌ها)
@@ -353,6 +357,23 @@ const PAGE = `<!doctype html>
 <table id="wjobs"><tbody><tr><td class="dim">—</td></tr></tbody></table>
 <div class="sec">برداشت دستی است: دکمهٔ برداشت در جدول پایین. بعد از فعال‌سازی، برنامه 10 BOC می‌سازد و لحظهٔ واریز TON بعدی موازی با شلیک اصلی، برداشت توکن را هم شلیک می‌کند؛ با موفقیت خودش خاموش می‌شود.</div>
 
+<h2>🔁 ارسال مداوم (stream) — ولت / نسخه / مقصد / نرخ</h2>
+<div class="card">
+  <div class="jrow">
+    <span class="sec">ولت</span><select id="stW" onchange="syncVersions()"></select>
+    <span class="sec">نسخه</span><select id="stV"></select>
+    <span class="sec">مقصد</span><select id="stD"></select>
+    <span class="sec">درخواست/ث</span><input id="stRate" type="number" min="1" max="200" value="20" style="width:64px;background:#0d1117;color:var(--txt);border:1px solid #30363d;border-radius:6px;padding:3px 6px">
+    <span class="sec">سرویس</span><select id="stEp"><option value="tonapi">TONAPI</option><option value="toncenter">Toncenter</option><option value="both">هر دو</option></select>
+    <input id="stKeys" placeholder="کلیدهای TONAPI: T6,T4 (خالی=همه)" style="width:210px;background:#0d1117;color:var(--txt);border:1px solid #30363d;border-radius:6px;padding:3px 6px">
+    <button class="wdr" onclick="startStream()">▶ شروع</button>
+    <button class="cxl" onclick="stopAllStreams()">■ همه</button>
+  </div>
+  <table id="streams"><tbody><tr><td class="dim">جریانی فعال نیست…</td></tr></tbody></table>
+  <div class="sec">BOCهای هر پیام با چرخش مقصدهای config × کامنت‌های انسانی ساخته می‌شوند؛ حالت <b>chain</b> برای هر پیام seqno تازه می‌گیرد (یکتا و معتبر) و <b>load</b> فقط نرخ/شبکه را می‌سنجد.
+  ارسال با همان سقف کلیدهای برنامه انجام می‌شود (بدون 429). این بخش پروسهٔ جداست و روی مسیر داغ هیچ اثری ندارد. حداکثر ۳ جریان هم‌زمان.</div>
+</div>
+
 <h2>👛 ولت‌ها و موجودی‌ها</h2>
 <div class="sec" id="balstate">…</div>
 <table id="wallets"><tbody><tr><td class="dim">در حال دریافت موجودی…</td></tr></tbody></table>
@@ -362,6 +383,7 @@ const PAGE = `<!doctype html>
 
 <script>
 var BALREF = ${Math.max(5, BAL.refreshSec)}; var BALSLICE = ${BAL.slices};
+var DESTN = ${(cfg.DEST && cfg.DEST.pool ? cfg.DEST.pool.length : 0)}; var STW = [];
 const Q = (id) => document.getElementById(id);
 const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtTon = (n, d=4) => (n/1e9).toFixed(d);
@@ -406,6 +428,8 @@ async function tick() {
           ' <button class="cxl" data-id="' + esc(j.id) + '" onclick="cancelJob(this.dataset.id)">لغو</button></td></tr>').join('')
       : '<tr><td class="dim">مأموریت فعالی نیست — برای برداشت توکن/NFT از دکمه‌های جدول پایین استفاده کنید.</td></tr>';
     renderWallets(d);
+    fillStreamSelectors(d.wallets || []);
+    renderStreams();
     const tb = document.querySelector('#feed tbody');
     tb.innerHTML = d.events.length
       ? d.events.map((e) => '<tr><td class="mono ' + (COLOR[e.type] || '') + '">' + esc(fmtEv(e)) + '</td></tr>').join('')
@@ -414,6 +438,66 @@ async function tick() {
     // خطا را «دیدنی» می‌کنیم — پنل هرگز بی‌صدا خط تیره نشان نمی‌دهد (درسِ باگ ۲۰۲۶-۱۲-۰۵)
     try { Q('netinfo').textContent = 'خطای به‌روزرسانی پنل: ' + (e && e.message ? e.message : e); } catch (e2) {}
   }
+}
+
+
+// ---------- ارسال مداوم ----------
+function syncVersions() {
+  var w = STW.find(function (x) { return x.id === Q('stW').value; });
+  var vsel = Q('stV'); var cur = vsel.value;
+  var vs = (w && w.fire) ? w.fire : [];
+  vsel.innerHTML = vs.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('');
+  if (cur && vs.indexOf(cur) >= 0) vsel.value = cur;
+  var dsel = Q('stD'); var dc = dsel.value;
+  var opts = ['<option value="">چرخشی همهٔ مقصدها</option>'];
+  for (var i = 0; i < DESTN; i++) opts.push('<option value="' + i + '">#' + i + '</option>');
+  dsel.innerHTML = opts.join('');
+  if (dc) dsel.value = dc;
+}
+function fillStreamSelectors(wallets) {
+  if (!wallets || !wallets.length) return;
+  if (STW.length === wallets.length && Q('stW').options.length) return;
+  STW = wallets;
+  var wsel = Q('stW'); var cur = wsel.value;
+  wsel.innerHTML = wallets.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.id) + '</option>'; }).join('');
+  if (cur) wsel.value = cur;
+  syncVersions();
+}
+async function startStream() {
+  if (!Q('stW').value || !Q('stV').value) { alert('اول ولت و نسخه را انتخاب کن'); return; }
+  var cmd = { action: 'start', wallet: Q('stW').value, version: Q('stV').value,
+              destIndex: Q('stD').value, rate: Number(Q('stRate').value) || 20,
+              ep: Q('stEp').value, keys: Q('stKeys').value };
+  var r = await fetch('/api/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
+  var j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j.ok) alert('❌ ' + (j.error || ('HTTP ' + r.status)));
+  renderStreams();
+}
+async function stopStream(key) {
+  await fetch('/api/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop', key: key }) });
+  renderStreams();
+}
+async function stopAllStreams() {
+  if (!confirm('همهٔ جریان‌های ارسال مداوم متوقف شوند؟')) return;
+  await fetch('/api/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stopAll' }) });
+  renderStreams();
+}
+async function renderStreams() {
+  try {
+    var r = await fetch('/api/stream'); if (!r.ok) return;
+    var d = await r.json();
+    var rows = (d.streams || []).map(function (s) {
+      var tail = (s.tail || []).map(function (l) { return esc(l); }).join('<br>');
+      return '<tr><td><b>' + esc(s.wallet) + '/' + esc(s.version) + '</b><div class="dim sec">' + s.rate + '/s · ' + esc(s.ep) + ' · ' + esc(s.mode) + '</div></td>' +
+        '<td>' + (s.alive ? '<span class="ok">در حال ارسال</span>' : '<span class="bad">متوقف (' + esc(s.exitCode) + ')</span>') +
+        '<div class="dim sec">' + s.upSec + 's | بی‌حرکت ' + s.idleSec + 's</div></td>' +
+        '<td class="mono" style="font-size:11px">' + (tail || '<span class="dim">…</span>') + '</td>' +
+        '<td>' + (s.alive ? '<button class="cxl" data-k="' + esc(s.key) + '" onclick="stopStream(this.dataset.k)">توقف</button>' : '') + '</td></tr>';
+    });
+    document.querySelector('#streams tbody').innerHTML = rows.length
+      ? rows.join('')
+      : '<tr><td class="dim" colspan="4">جریانی فعال نیست…</td></tr>';
+  } catch (e) { /* */ }
 }
 
 function wstate(s) { return { arming:'در حال ساخت BOC', armed:'مسلح — منتظر واریز', firing:'در حال شلیک!', checking:'بررسی نتیجه…', done:'موفق ✅', cancelled:'لغو شد', failed:'ناکام — متوقف', error:'خطا' }[s] || s; }
@@ -507,6 +591,55 @@ function authed(req) {
   return !!(m && m[1] === TOKEN);
 }
 
+// ---------- تشخیص: خلاصهٔ لاگ JSONL برای «چرا باختیم؟» ----------
+function tailJsonl(file, maxBytes = 1024 * 1024, maxLines = 8000) {
+  try {
+    const st = fs.statSync(file);
+    const start = Math.max(0, st.size - maxBytes);
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(st.size - start);
+    let off = 0;
+    while (off < buf.length) {
+      const n = fs.readSync(fd, buf, off, buf.length - off, start + off);
+      if (!n) break;
+      off += n;
+    }
+    fs.closeSync(fd);
+    return buf.toString('utf8').split('\n').filter(Boolean).slice(-maxLines)
+      .map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+  } catch (e) { return []; }
+}
+
+function diagPayload() {
+  const file = path.join(LOGDIR, 'watchtower-' + cfg.NETWORK + '.jsonl');
+  const rows = tailJsonl(file);
+  const deposits = rows.filter((r) => r.type === 'deposit');
+  const bursts = rows.filter((r) => r.type === 'burst-summary');
+  const seqnoChanges = rows.filter((r) => r.type === 'seqno-changed');
+  const fires = rows.filter((r) => r.type === 'fire');
+  const kinds = {};
+  for (const f of fires) kinds[f.kind] = (kinds[f.kind] || 0) + 1;
+  const lat = [];
+  for (const d of deposits.slice(-25)) {
+    const f = fires.find((x) => x.walletId === d.walletId && x.version === d.version && x.ts >= d.ts);
+    if (f) lat.push({ key: d.walletId + '|' + d.version, source: f.source || d.source, detect: d.ts,
+      firstFire: f.sentT || f.ts, ms: (f.sentT || f.ts) - d.ts, plannedT: f.plannedT || null });
+  }
+  return {
+    now: Date.now(), net: cfg.NETWORK, mode: cfg.MODE, file,
+    lines: rows.length,
+    fireKinds: kinds,
+    latencies: lat.slice(-12),
+    lastDeposits: deposits.slice(-6),
+    lastBursts: bursts.slice(-8).map((b) => ({
+      key: b.key, started: b.started, durationMs: b.durationMs, aborted: b.aborted,
+      fired: b.fired, ok: b.ok, state: b.state, rl: b.rl, err: b.err, miss: b.miss,
+    })),
+    seqnoChanges: seqnoChanges.slice(-8),
+    hint: 'اگر latencies.ms بزرگ است ⇒ تأخیر تشخیص/شلیک؛ اگر ok=0 و state>0 در burst ⇒ seqno کهنه؛ اگر ok>0 ولی no-withdrawal ⇒ رقیب زودتر برداشت کرد.',
+  };
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   // healthcheck پلتفرم (Railway/…): بدون توکن، سبک، بی‌اثر روی برنامه
@@ -560,6 +693,38 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(apiPayload()));
     return;
   }
+  // ---------- ارسال مداوم ----------
+  if (url.pathname === '/api/stream' && req.method === 'POST') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4000) req.destroy(); });
+    req.on('end', () => {
+      let out;
+      try {
+        const cmd = JSON.parse(body);
+        const action = String(cmd.action || 'start');
+        if (action === 'stop') out = streams.stop(cmd.key);
+        else if (action === 'stopAll') { streams.stopAll(); out = { ok: true }; }
+        else out = streams.start(cmd);
+      } catch (e) { out = { ok: false, error: String(e.message || e) }; }
+      res.writeHead(out.ok ? 200 : 400, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(out));
+    });
+    return;
+  }
+  if (url.pathname === '/api/stream') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, max: 3, streams: streams.status() }));
+    return;
+  }
+  if (url.pathname === '/api/diag') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(diagPayload()));
+    return;
+  }
+
   // صفحهٔ اصلی
   if (TOKEN && url.searchParams.get('token') === TOKEN) {
     res.setHeader('Set-Cookie', 'sniper_token=' + TOKEN + '; Path=/; HttpOnly; SameSite=Lax');

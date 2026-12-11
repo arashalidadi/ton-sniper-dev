@@ -58,6 +58,15 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (unknown.length) console.log(`  ⚠ شناسهٔ ناشناخته در SNIPER_WALLETS (نادیده): ${unknown.join(', ')}`);
   }
 
+  // ---------- ۰ب) تقسیم کلیدها بین چند سرور (اختیاری) ----------
+  //  SNIPER_TA_KEYS=T6,T4   SNIPER_TC_KEYS=C02,C25  → این نمونه فقط با همین کلیدها شلیک می‌کند.
+  //  چرا؟ فرماندار سقف کلیدها را فقط «داخل یک پروسه» تقسیم می‌کند؛ اگر چند سرور با کل
+  //  کلیدها شلیک کنند، هر کلید از چند جا هم‌زمان خورده می‌شود ⇒ 429. با این دو env،
+  //  هر سرور سهم کلیدی خودش را دارد و سقف هر کلید واقعاً رعایت می‌شود.
+  const idList = (v) => String(v || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const taKeyIds = idList(process.env.SNIPER_TA_KEYS);
+  const tcKeyIds = idList(process.env.SNIPER_TC_KEYS);
+
   // ---------- ۰) زیرساخت: rpc، بودجهٔ کلیدها، فرماندار ----------
   const rpc = new RpcPool({
     net: NET,
@@ -66,10 +75,22 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === NET) ? k.key : null)).filter(Boolean),
   });
 
-  const taEntries = cfg.TONAPI_KEYS.map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
-  const tcEntries = cfg.TONCENTER_KEYS
+  let taEntries = cfg.TONAPI_KEYS.map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
+  if (taKeyIds.length) {
+    const kept = taEntries.filter((k) => taKeyIds.includes(String(k.id).toUpperCase()));
+    if (!kept.length) { console.error(`[FATAL] SNIPER_TA_KEYS=${taKeyIds.join(',')} با هیچ کلید TONAPI جور نیست (موجود: ${taEntries.map((k) => k.id).join(',')})`); process.exit(2); }
+    taEntries = kept;
+    console.log(`  کلیدهای TONAPI این نمونه (SNIPER_TA_KEYS): ${taEntries.map((k) => k.id).join(', ')}`);
+  }
+  let tcEntries = cfg.TONCENTER_KEYS
     .filter((k) => k.net === 'both' || k.net === NET)
     .map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
+  if (tcKeyIds.length) {
+    const kept = tcEntries.filter((k) => tcKeyIds.includes(String(k.id).toUpperCase()));
+    if (!kept.length) { console.error(`[FATAL] SNIPER_TC_KEYS=${tcKeyIds.join(',')} با هیچ کلید Toncenter جور نیست`); process.exit(2); }
+    tcEntries = kept;
+    console.log(`  کلیدهای Toncenter این نمونه (SNIPER_TC_KEYS): ${tcEntries.map((k) => k.id).join(', ')}`);
+  }
   const taBudget = new KeyBudget(taEntries, cfg.BURST.TA_RPS);
   const tcBudget = new KeyBudget(tcEntries, cfg.BURST.TC_RPS);
   const governor = new Governor({ taBudget, tcBudget, cooldownMs: S.KEY_COOLDOWN_MS });

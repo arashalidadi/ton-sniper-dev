@@ -111,6 +111,13 @@ node tools/reconfig.js --seed-file /tmp/w1.seed --dest-file deploy/dest-pool.txt
   `SNIPER_WALLETS=W01,W02,…,W13` ⇒ این نمونه فقط همان ولت‌ها را گوش می‌دهد/شلیک می‌کند.
 - `config.js` در همین مخزن کامیت شده است (پیش از این، دیپلوی با
   `Cannot find module '../config'` می‌افتاد).
+- **تقسیم کلیدها بین سرورها** (تا ۴۲۹ نخوریم): `SNIPER_TA_KEYS=T6,T4` و
+  `SNIPER_TC_KEYS=C02,C25` ⇒ هر نمونه فقط با همان کلیدها شلیک می‌کند. فرماندار سقف
+  کلید را فقط داخل یک پروسه تقسیم می‌کند؛ بدون این دو، چند سرور با یک کلید هم‌زمان
+  می‌زنند.
+- **فورک لازم نیست**: `bash deploy/sync-fork.sh` شاخهٔ فورک تو را روی upstream ریست و
+  push می‌کند (نیازی به فورک/سرویس جدید در Railway نیست). یا در Railway سرویس را
+  مستقیم به مخزن اصلی وصل کن.
 - راهنمای گام‌به‌گام: [`deploy/RAILWAY.md`](deploy/RAILWAY.md)
 
 ### جریان پیوستهٔ BOC (تست بار / ارسال مداوم به یک آدرس دلخواه)
@@ -120,6 +127,16 @@ npm run stream -- --wallet W01 --version v4R2 --dest-index 0 --rate 100
 #   --to 0:…  آدرس دلخواه | --secs 60  مدت | --dry  فقط ساخت و نمایش (هیچ ارسالی)
 ```
 خروجی ثانیه‌ای: `sent / ok / 429 / state / built / reservoir / cpu% / rss`.
+
+**انتخاب سرویس و کلید (کاهش/کنترل نرخ):**
+```bash
+node tools/stream.js --wallet W01 --version v3R1 --ep tonapi --keys T6,T4 --rate 20
+node tools/stream.js --wallet W01 --version v3R1 --ep toncenter --tc-keys C02,C25 --rate 10
+node tools/stream.js --wallet W01 --version v3R2 --ep both --ta-rate 10 --tc-rate 10
+```
+نرخ مؤثر = `min(--rate, Σcaps)`؛ اگر سقف کلیدها کمتر از `--rate` باشد هشدار
+«سقف کلیدها کمتر از درخواست است» چاپ می‌شود. با `--ep toncenter` و `TA_RATE=0`
+هم کار می‌کند.
 BOCها با همان سیاست برنامه ساخته می‌شوند (چرخش مقصد × کامنت انسانی × نمک) و ارسال با
 همان فرماندار/سقف کلیدها ⇒ بدون 429. ابزار پروسهٔ جداست؛ مسیر داغ `watchtower` دست نمی‌خورد.
 
@@ -197,6 +214,27 @@ exit_code غیرصفر = حساب فعال نیست = seqno 0 (پیام با sta
 سیدِ TREASURY باید همان `TREASURY.raw` را بدهد؛ سید قبلی ولتِ دیگری بود و ابزار
 fund-wallets «موجودی خزانه صفر» می‌دید. سید درست از `botrace/watchtower/secrets.local.json`
 (فایل `funding`) در config گذاشته شد.
+
+## ارسال مداوم از پنل (بدون خط فرمان)
+
+در پنل، بخش **«🔁 ارسال مداوم»**: ولت → نسخه → مقصد (چرخشی یا یک شماره) → نرخ →
+سرویس (TONAPI / Toncenter / هر دو) → کلیدها. دکمهٔ «شروع» پروسهٔ `tools/stream.js` را
+به‌عنوان فرزند پنل بالا می‌آورد، خروجی ثانیه‌ای‌اش را زیر همان ردیف نشان می‌دهد
+و «توقف» آن را با SIGTERM می‌بندد (حداکثر ۳ جریان هم‌زمان، هر ولت×نسخه یکی).
+
+- اندپوینت‌ها: `GET /api/stream` (وضعیت)، `POST /api/stream` با
+  `{action:"start"|"stop"|"stopAll", …}` — همه با همان توکن پنل.
+- پنل هیچ درخواستی به شبکه نمی‌زند؛ این بخش پروسهٔ جداست و مسیر داغ را تغییر نمی‌دهد.
+
+## تشخیص «چرا باختیم؟» — `/api/diag`
+
+```
+https://<app>/?token=…   →   /api/diag?token=…
+```
+خلاصهٔ لاگ JSONL را برمی‌گرداند: آخرین واریزها، `burst-summary`ها (fired/ok/state/429/aborted)،
+تغییرهای seqno، شمارش نوع شلیک‌ها، و **تأخیر تشخیص→اولین شلیک**. با این خروجی،
+دلیل باخت (تأخیر provider / استخر خالی / seqno کهنه / رقیب زودتر) قطعی مشخص می‌شود.
+تحلیل کامل: [`docs/ANALYSIS.md`](docs/ANALYSIS.md)
 
 ## ابزارها
 

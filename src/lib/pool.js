@@ -49,8 +49,10 @@ class BocPool {
     // بازخوانی دوره‌ای seqno (حتی وقتی استخر پر است) — سقف سخت ۶۰ ثانیه:
     // اگر seqno عوض شود، تمام BOCهای استخر با seqno کهنه‌اند و ارسال‌شان بی‌فایده است،
     // پس به‌جای انفجارِ هدررفته، استخر با seqno تازه بازسازی می‌شود.
-    const recheck = Number(seqnoRecheckMs) || 55000;
-    this.seqnoRecheckMs = Math.max(5000, Math.min(60000, recheck));
+    //  ۰ (یا false) = «بازخوانی دوره‌ای خاموش»: فقط rebuild رویدادی (پایان انفجار/تغییر وضعیت).
+    //  در غیر این صورت بین ۵ ثانیه و ۶۰ ثانیه clamp می‌شود.
+    const raw = seqnoRecheckMs === 0 || seqnoRecheckMs === false ? 0 : (Number(seqnoRecheckMs) || 55000);
+    this.seqnoRecheckMs = raw === 0 ? 0 : Math.max(5000, Math.min(60000, raw));
     this.lastSeqnoAt = 0;
     this.errStreak = 0;        // عقب‌نشینی روی خطای پیاپی RPC
     this._refillPending = false;
@@ -86,7 +88,7 @@ class BocPool {
     if (!this.pumping) return;
     const full = this.items.length >= this.target;
     try {
-      const staleSeqno = Date.now() - this.lastSeqnoAt > this.seqnoRecheckMs;
+      const staleSeqno = this.seqnoRecheckMs > 0 && Date.now() - this.lastSeqnoAt > this.seqnoRecheckMs;
       const needSeqno = !full || staleSeqno;
       if (needSeqno) {
         const prev = this.seqnoKnown ? this.seqnoCache : null;

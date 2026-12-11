@@ -18,10 +18,18 @@
  * فایلی از state اصلی را تغییر نمی‌دهد و فقط با کلیدهای همان config حرف می‌زند.
  *
  * نمونه‌ها:
- *   node tools/stream.js --wallet W01 --version v4R2 --to 0:abcd… --rate 100
- *   node tools/stream.js --wallet W01 --version v3R1 --dest-index 7 --rate 100 --secs 60
- *   node tools/stream.js --wallet W02 --version v3R2 --to UQ… --rate 20 --mode load
+ *   node tools/stream.js --wallet W01 --version v4R2 --dest-index 0 --rate 20
+ *   node tools/stream.js --wallet W01 --version v3R1 --to 0:abcd… --rate 10 --keys T6,T4
+ *   node tools/stream.js --wallet W01 --version v3R2 --rate 20 --ep both --ta-rate 10 --tc-rate 10
+ *   node tools/stream.js --wallet W01 --version v3R1 --ep toncenter --rate 10 --tc-keys C02,C25
  *   node tools/stream.js --wallet W01 --version v4R2 --dest-index 0 --dry   # بدون هیچ ارسالی
+ *
+ * انتخاب کلید/سرویس (برای این‌که «۲۰ درخواست در ثانیه با ۲ کلید» دقیقاً همان باشد):
+ *   --ep tonapi | toncenter | both   (پیش‌فرض tonapi)
+ *   --keys T6,T4        فقط همین کلیدهای TONAPI (پیش‌فرض: همهٔ کلیدهای config)
+ *   --tc-keys C02,C25   فقط همین کلیدهای Toncenter
+ *   --ta-rate / --tc-rate  نرخ هر سرویس (پیش‌فرض: کل --rate روی سرویس انتخاب‌شده؛
+ *                          در حالت both نصف/نصف)
  *
  * نکتهٔ مهم: اگر هم‌زمان `watchtower` هم روشن باشد، هر دو از یک سقف کلیدها مصرف می‌کنند
  * (بین دو پروسه تقسیم نمی‌شود) ⇒ برای تست دقیق، اول `./stop.sh` بعد این ابزار.
@@ -51,7 +59,7 @@ const flag = (n) => process.argv.includes('--' + n);
 
 const WALLET = String(opt('wallet', (cfg.WALLETS[0] || {}).id || ''));
 const VERSION = String(opt('version', 'v4R2'));
-const RATE = Math.max(1, Math.min(2000, Number(opt('rate', 100))));
+const RATE = Math.max(1, Math.min(2000, Number(opt('rate', 20))));
 const SECS = Number(opt('secs', 0));            // ۰ = بی‌پایان
 const MODE = String(opt('mode', 'chain'));      // chain | load
 const POOL = Math.max(RATE, Number(opt('pool', Math.max(200, RATE * 3))));
@@ -86,18 +94,38 @@ const NET = cfg.NETWORK;
 const source = new CommentSource(cfg.COMMENTS, dests, POOL);
 
 // ─────────── بودجه/فرماندار (همان منطق برنامه) ───────────
+const EP = String(opt('ep', 'tonapi')).toLowerCase();
+const useTA = ['tonapi', 'ta', 'both'].includes(EP);
+const useTC = ['toncenter', 'tc', 'both'].includes(EP);
+if (!useTA && !useTC) die('--ep باید tonapi، toncenter یا both باشد');
+const keyFilter = String(opt('keys', '')).split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+const tcFilter = String(opt('tc-keys', '')).split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+
+let TA_RATE = useTA ? Math.max(0, Number(opt('ta-rate', 0)) || 0) : 0;
+let TC_RATE = useTC ? Math.max(0, Number(opt('tc-rate', 0)) || 0) : 0;
+if (!TA_RATE && !TC_RATE) {
+  if (useTA && useTC) { TA_RATE = Math.ceil(RATE / 2); TC_RATE = Math.floor(RATE / 2); }
+  else if (useTA) TA_RATE = RATE;
+  else TC_RATE = RATE;
+}
+
 const taEntries = cfg.TONAPI_KEYS
   .map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }))
-  .filter((k) => k.cap > 0);
+  .filter((k) => k.cap > 0 && (!keyFilter.length || keyFilter.includes(String(k.id).toUpperCase())));
 const tcEntries = cfg.TONCENTER_KEYS
   .filter((k) => k.net === 'both' || k.net === NET)
   .map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }))
-  .filter((k) => k.cap > 0);
-const taBudget = new KeyBudget(taEntries, cfg.BURST.TA_RPS);
-const tcBudget = new KeyBudget(tcEntries, cfg.BURST.TC_RPS);
+  .filter((k) => k.cap > 0 && (!tcFilter.length || tcFilter.includes(String(k.id).toUpperCase())));
+if (useTA && TA_RATE && !taEntries.length) die(`هیچ کلید TONAPI با فیلتر «${keyFilter.join(',') || 'همه'}» فعال نیست`);
+if (useTC && TC_RATE && !tcEntries.length) die(`هیچ کلید Toncenter با فیلتر «${tcFilter.join(',') || 'همه'}» فعال نیست`);
+
+const taBudget = new KeyBudget(taEntries, TA_RATE);
+const tcBudget = new KeyBudget(tcEntries, TC_RATE);
 const governor = new Governor({ taBudget, tcBudget, cooldownMs: cfg.STABILITY.KEY_COOLDOWN_MS });
 const SHARE = { TA: taBudget.effectiveRps, TC: tcBudget.effectiveRps };
 const capTotal = SHARE.TA + SHARE.TC;
+const NOMINAL = TA_RATE + TC_RATE;
+if (!capTotal) die('نرخ مؤثر صفر است — کلید/سرویس را چک کن');
 
 const rpc = new RpcPool({
   net: NET,
@@ -218,10 +246,11 @@ function sendOne(b, ep) {
 (async () => {
   const b = await builderOnce();
   console.log('='.repeat(78));
-  console.log(`  STREAM — ${NET.toUpperCase()} | ${wallet.id}/${VERSION} | ${MODE} | ${RATE} پیام/ثانیه`);
+  console.log(`  STREAM — ${NET.toUpperCase()} | ${wallet.id}/${VERSION} | ${MODE} | درخواست: ${NOMINAL}/s (سرویس ${EP}${keyFilter.length ? ' | کلید ' + keyFilter.join(',') : ''}${tcFilter.length ? ' | tc ' + tcFilter.join(',') : ''})`);
   console.log(`  آدرس ولت   : ${b.address}`);
   console.log(`  مقصد        : ${dests.length === 1 ? dests[0] : dests.length + ' آدرس چرخشی'}`);
-  console.log(`  سقف مؤثر    : TA=${SHARE.TA}/s + TC=${SHARE.TC}/s | reservoir=${POOL} BOC`);
+  console.log(`  سقف مؤثر    : TA=${SHARE.TA}/s + TC=${SHARE.TC}/s | reservoir=${POOL} BOC` +
+    (capTotal < NOMINAL ? `  ⚠ سقف کلیدها کمتر از درخواست است (${capTotal}/${NOMINAL})` : ''));
   console.log('='.repeat(78));
 
   if (DRY) {
@@ -242,13 +271,13 @@ function sendOne(b, ep) {
   process.stdout.write(` → ${S.items.length} BOC\n`);
 
   // ضرب‌آهنگ: هر ۱ms، هرچه وقتش رسیده ارسال می‌شود (دقت ~ms)
-  const gap = 1000 / RATE;
+  const gap = 1000 / capTotal;   // ضرب‌آهنگ واقعی = سقف کلیدها (هرگز از سقف نمی‌گذریم)
   let slot = Date.now();
   const pacer = setInterval(() => {
     if (!S.running) return;
     const now = Date.now();
     let guard = 0;
-    while (slot <= now && S.running && guard++ < RATE * 2) {
+    while (slot <= now && S.running && guard++ < capTotal * 2) {
       sendOne(b, pickEp());
       slot += gap;
     }
@@ -265,7 +294,7 @@ function sendOne(b, ep) {
     console.log(`[SEC] sent=${sec.sent} ok=${sec.ok} 429=${sec.rl} state=${sec.st} err=${sec.err} miss=${sec.miss} | built=${sec.built} reservoir=${S.items.length} | cpu≈${cpuPct}% rss=${mem}MB`);
     S.sec = { sent: 0, ok: 0, rl: 0, st: 0, err: 0, miss: 0, built: 0 };
     // در حالت chain اگر reservoir خالی شده یا خطای وضعیت زیاد بود، seqno را با زنجیره هم‌گام کن
-    if (MODE === 'chain' && (S.items.length === 0 || sec.st > RATE / 2)) resync(b).then(() => fill(b));
+    if (MODE === 'chain' && (S.items.length === 0 || sec.st > capTotal / 2)) resync(b).then(() => fill(b));
     if (MODE === 'chain' && S.items.length < POOL) fill(b);   // نگاه‌داشتن reservoir پر (بساز-بفرست پیوسته)
   }, 1000);
 
