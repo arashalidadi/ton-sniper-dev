@@ -127,7 +127,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
 
   // ---------- ۳) منبع کامنت + استخرهای BOC (فقط نسخه‌های قابل‌شلیک) ----------
   const burstNeed = Math.ceil((taBudget.effectiveRps + tcBudget.effectiveRps) * (cfg.BURST.MS / 1000));
-  const poolTarget = burstNeed + S.POOL.margin;
+  const poolTarget = Math.min(burstNeed + S.POOL.margin, Number(S.POOL.maxPerPool) || burstNeed + S.POOL.margin);
   const source = new CommentSource(cfg.COMMENTS, destList, poolTarget);
   console.log('  ' + source.describe());
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
@@ -140,7 +140,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     for (const version of w.fire) {
       if (!w.listen.includes(version)) continue;
       const key = `${w.id}|${version}`;
-      const builder = await createBuilder({ mnemonic: w.mnemonic, version, net: NET });
+      const builder = await createBuilder({ mnemonic: w.mnemonic, version, net: NET, nativeSign: S.POOL.nativeSign !== false });
       const pool = new BocPool({
         tag: key,
         target: poolTarget,
@@ -279,6 +279,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     pollFallbackMs: S.LISTEN.pollFallbackMs,
     echoGuardMs: S.LISTEN.echoGuardMs,
     dedupMs: S.LISTEN.dedupMs,
+    tcMaxAddrs: S.LISTEN.tcMaxAddrs,
     isFired: (boc) => burster.isFired(boc),
   });
   listeners.start();

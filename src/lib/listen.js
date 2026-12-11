@@ -42,12 +42,16 @@ class Listeners {
     this.stopped = false;
     this.taBackoff = 2000;
     this.tcBackoff = 2000;
+    this.tcMaxAddrs = Number(opts.tcMaxAddrs) || 100;   // سقف آدرس در هر subscribe (provider: ۱۰۰)
+    this._tcSockets = [];
+    this._tcChunkCount = 0;
+    this._tcRestarting = false;
     this.wsTarget = (this.endpoints.tonapiWS ? 1 : 0) + (this.endpoints.toncenterWS ? 1 : 0);
   }
 
   start() {
     if (this.endpoints.tonapiWS) this._connectTa(0);
-    if (this.endpoints.toncenterWS) this._connectTc(0);
+    if (this.endpoints.toncenterWS) this._connectTcAll();
     this.pollTimer = setInterval(() => this._pollTick(), this.pollFallbackMs);
     this.pollTimer.unref();
   }
@@ -56,6 +60,7 @@ class Listeners {
     this.stopped = true;
     if (this.pollTimer) clearInterval(this.pollTimer);
     try { if (this._taWs) this._taWs.close(); } catch (e) {}
+    for (const ws of this._tcSockets || []) { try { ws.close(); } catch (e) {} }
     try { if (this._tcWs) this._tcWs.close(); } catch (e) {}
   }
 
@@ -144,50 +149,103 @@ class Listeners {
   }
 
   // ================= کانال ۲: استریمینگ Toncenter =================
-  _connectTc(keyPos) {
-    if (this.stopped) return;
-    const key = this.tcKeys[keyPos % this.tcKeys.length];
+  //  محدودیت واقعی provider: حداکثر ~۱۰۰ آدرس در هر subscribe
+  //  (خطای دیده‌شده: address limit exceeded: current 0 + new 111 > max 100).
+  //  راه‌حل: آدرس‌ها به بخش‌های ≤۱۰۰ تایی تقسیم می‌شوند؛ هر بخش یک اتصال مستقل با
+  //  کلید بعدی (چرخش کلیدها) — پس ۱۱۱ آدرس روی ۲ اتصال/۲ کلید پخش می‌شود و هیچ
+  //  بخشی از سقف رد نمی‌شود. اگر provider سقف کمتری داشته باشد، خطا را می‌فهمیم،
+  //  اندازهٔ بخش را نصف می‌کنیم و همه را دوباره وصل می‌کنیم (خودترمیم، بدون حلقهٔ بی‌پایان).
+  _tcChunks() {
+    const raw = this._rawList();
+    const size = Math.max(10, Math.min(100, Number(this.tcMaxAddrs) || 100));
+    const out = [];
+    for (let i = 0; i < raw.length; i += size) out.push(raw.slice(i, i + size));
+    return out;
+  }
+
+  _tcKeyFor(idx) {
+    const keys = this.tcKeys && this.tcKeys.length ? this.tcKeys : [''];
+    return keys[idx % keys.length];
+  }
+
+  _connectTcAll() {
+    if (this.stopped || !this.endpoints.toncenterWS) return;
+    this._tcRestarting = true;
+    for (const ws of this._tcSockets || []) { try { ws.close(); } catch (e) {} }
+    this._tcSockets = [];
+    const chunks = this._tcChunks();
+    this._tcChunkCount = chunks.length;
+    this.wsTarget = (this.endpoints.tonapiWS ? 1 : 0) + chunks.length;
+    chunks.forEach((addrs, i) => this._connectTcChunk(addrs, i));
+    if (chunks.length > 1) {
+      console.log(`[WS] toncenter: ${this._rawList().length} آدرس در ${chunks.length} اتصال (≤${Math.max(10, Math.min(100, Number(this.tcMaxAddrs) || 100))} آدرس/اتصال، چرخش ${Math.max(1, (this.tcKeys || []).length)} کلید)`);
+    }
+    setTimeout(() => { this._tcRestarting = false; }, 1200).unref();
+  }
+
+  _connectTcChunk(addrs, idx, keyPos) {
+    if (this.stopped || !addrs || !addrs.length) return;
+    const pos = keyPos === undefined ? idx : keyPos;
+    const key = this._tcKeyFor(pos);
     const ws = new WebSocket(this.endpoints.toncenterWS, { headers: { 'X-API-Key': key } });
-    this._tcWs = ws;
+    this._tcWs = ws;                       // سازگاری با کدهای قبلی (stop/health)
+    this._tcSockets = this._tcSockets || [];
+    this._tcSockets[idx] = ws;
     let opened = false;
     ws.on('open', () => {
       opened = true;
       this.tcBackoff = 2000;
       this.wsAlive++;
-      console.log(`[WS] toncenter streaming وصل شد (${this.net})`);
+      console.log(`[WS] toncenter streaming وصل شد (${this.net}) — بخش ${idx + 1}/${this._tcChunkCount || 1} (${addrs.length} آدرس)`);
       ws.send(JSON.stringify({
         operation: 'subscribe',
         types: ['transactions'],
-        addresses: this._rawList(),
+        addresses: addrs,
         min_finality: 'pending',
         include_address_book: false,
         include_metadata: false,
-        id: '1',
+        id: 'c' + idx,
       }));
-      this._pingTc = setInterval(() => { try { ws.ping(); } catch (e) {} }, 20000);
+      ws._ping = setInterval(() => { try { ws.ping(); } catch (e) {} }, 20000);
+      if (ws._ping.unref) ws._ping.unref();
     });
     ws.on('message', (data) => {
       this.msgCount++;
       this.lastMsgAt = Date.now();
       let msg = null;
       try { msg = JSON.parse(data.toString()); } catch (e) { return; }
-      if (!msg || msg.error) {
-        console.log(`[WS] toncenter error: ${JSON.stringify(msg).slice(0, 160)}`);
+      if (!msg) return;
+      if (msg.error) {
+        const err = JSON.stringify(msg).slice(0, 160);
+        console.log(`[WS] toncenter error (بخش ${idx + 1}، ${addrs.length} آدرس): ${err}`);
+        if (/address/i.test(err) && /limit/i.test(err)) {
+          const cur = Math.max(10, Math.min(100, Number(this.tcMaxAddrs) || 100));
+          const next = Math.max(10, Math.floor(addrs.length / 2));
+          if (next < cur) {
+            this.tcMaxAddrs = next;
+            console.log(`[WS] سقف آدرس Toncenter کمتر از تصور بود — از این پس ${next} آدرس در هر اتصال`);
+            clearTimeout(this._tcReconnectAll);
+            this._tcReconnectAll = setTimeout(() => this._connectTcAll(), 600);
+          }
+        }
         return;
       }
-      if (msg.id === '1' || msg.operation) return;
+      if (msg.id === 'c' + idx || msg.operation) return;
       this._handleTc(msg);
     });
     ws.on('error', () => { try { ws.close(); } catch (e) {} });
     ws.on('close', (code, reason) => {
-      if (this._pingTc) clearInterval(this._pingTc);
+      if (ws._ping) clearInterval(ws._ping);
       if (opened) this.wsAlive = Math.max(0, this.wsAlive - 1);
       this.lastWsDeadAt = Date.now();
-      if (this.stopped) return;
-      const next = (keyPos + 1) % this.tcKeys.length;
+      if (this.stopped || this._tcRestarting) return;
+      const keys = this.tcKeys && this.tcKeys.length ? this.tcKeys.length : 1;
+      const next = (pos + 1) % keys;
       this.tcBackoff = Math.min(this.tcBackoff * 2, 30000);
-      console.log(`[WS] toncenter قطع شد (code=${code}${reason && reason.length ? ' reason=' + String(reason).slice(0, 120) : ''}) — اتصال با کلید پشتیبان #${next} تا ${this.tcBackoff}ms`);
-      setTimeout(() => this._connectTc(next), this.tcBackoff);
+      console.log(`[WS] toncenter بخش ${idx + 1} قطع شد (code=${code}${reason && reason.length ? ' reason=' + String(reason).slice(0, 100) : ''}) — اتصال مجدد تا ${this.tcBackoff}ms`);
+      setTimeout(() => {
+        if (!this.stopped && !this._tcRestarting) this._connectTcChunk(addrs, idx, next);
+      }, this.tcBackoff).unref();
     });
   }
 

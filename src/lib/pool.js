@@ -56,6 +56,9 @@ class BocPool {
     this.lastSeqnoAt = 0;
     this.errStreak = 0;        // عقب‌نشینی روی خطای پیاپی RPC
     this._refillPending = false;
+    this._inPump = false;      // گارد: هرگز دو پمپ هم‌زمان (قبلاً pop/rebuild/timer پمپ‌ها را
+                               // روی هم می‌انداختند ⇒ array از target بزرگ‌تر و رشد حافظه)
+    this.hardCap = this.target + 20;
   }
 
   get size() { return this.items.length; }
@@ -85,7 +88,8 @@ class BocPool {
    *  وقتی استخر پر است، seqno فقط هر seqnoRecheckMs (۵۵ ثانیه، سقف ۶۰) یک‌بار خوانده
    *  می‌شود تا اگر عوض شده باشد استخر با seqno تازه بازسازی شود — هیچ درخواست الکی. */
   async _pump() {
-    if (!this.pumping) return;
+    if (!this.pumping || this._inPump) return;   // پمپِ در حال اجرا خودش بعدی را زمان‌بندی می‌کند
+    this._inPump = true;
     const full = this.items.length >= this.target;
     try {
       const staleSeqno = this.seqnoRecheckMs > 0 && Date.now() - this.lastSeqnoAt > this.seqnoRecheckMs;
@@ -102,7 +106,7 @@ class BocPool {
         }
       }
       let builtInThisPass = 0;
-      while (this.items.length < this.target && this.pumping) {
+      while (this.items.length < this.target && this.pumping && this.items.length < this.hardCap) {
         const { destRaw, comment } = this.source.next();
         const item = await this.builder.build({ destRaw, comment }, this.seqnoCache);
         this.items.push(item);
@@ -124,6 +128,7 @@ class BocPool {
     else if (this.items.length < this.target) delay = 300;                // در حال پر شدن
     else if (this.neverExpire) delay = 60000;                             // پر + اکانت خاموش => ساکت
     else delay = 5000;                                                    // پر + فعال => چک سبک (بازسازی ۴۸۰ثانیه‌ای از tickPeriodic)
+    this._inPump = false;
     if (this.pumping) setTimeout(() => this._pump(), delay).unref();
   }
 

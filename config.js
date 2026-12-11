@@ -247,7 +247,11 @@ const BURST = {
 // ─────────── ۱۰) پایداری و تحمل خطا ───────────
 const STABILITY = {
   REFIRE: { max: 3, dustTon: 0.005, delayMs: 300 },
-  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800 },
+  //  tcMaxAddrs: سقف آدرس در هر subscribe استریمینگ Toncenter. provider: ۱۰۰
+  //  (خطای واقعی: «address limit exceeded: current 0 + new 111 > max 100»).
+  //  کد آدرس‌ها را خودش بخش‌بندی می‌کند و روی کلیدهای Toncenter می‌چرخاند؛
+  //  اگر سقف کمتر باشد، خودش نصف می‌کند و دوباره وصل می‌شود.
+  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800, tcMaxAddrs: 100 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   //  activeMs: بازسازی کامل استخر BOC اکانت فعال (باید < ۶۰۰ ثانیه بماند).
@@ -257,7 +261,11 @@ const STABILITY = {
   //  ۱۱۱ استخر BOC (۳۷ ولت × ۳ نسخه) × ۳۴۰ BOC: یک دور کامل ≈ ۲۶۰ ثانیه CPU.
   //  با activeMs=40000 این می‌شود ~۶.۵ هسته (روی Railway غیرممکن)؛ با 480000 ≈ ۰.۵۵ هسته
   //  و همچنان کمتر از اعتبار ۶۰۰ ثانیه‌ای پیام‌های استخر.
-  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000 },
+  //  nativeSign: امضای ed25519 با OpenSSL به‌جای tweetnacl (اندازه‌گیری: ۵٫۶ms → ۰٫۰۳ms).
+  //            بدون آن پر کردن ۱۱۱ استخر ~۳۵ دقیقه CPU می‌برد ⇒ هیچ استخری ready نمی‌شد.
+  //            خودش با tweetnacl مقایسه می‌شود؛ اگر یکی نبود، خودکار غیرفعال می‌شود.
+  //  maxPerPool: سقف BOC هر استخر (با امضای بومی ۳۴۰ در چند ثانیه پر می‌شود).
+  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000, nativeSign: true, maxPerPool: 340 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,

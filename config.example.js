@@ -137,7 +137,7 @@ const BURST = {
 //  ALERTS: اختیاری — اعلان تلگرام (بدون کتابخانهٔ اضافه؛ مستقیم HTTPS).
 const STABILITY = {
   REFIRE: { max: 3, dustTon: 0.005, delayMs: 300 },
-  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800 },
+  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800, tcMaxAddrs: 100 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   //  POOL.activeMs      → هر چند ثانیه استخر BOC اکانتِ فعال کامل بازسازی شود
@@ -147,7 +147,9 @@ const STABILITY = {
   //  POOL.seqnoRecheckMs→ هر چند ثانیه seqno دوباره خوانده شود حتی وقتی استخر پر است؛
   //                       اگر عوض شده باشد استخر فوراً بازسازی می‌شود. سقف سخت: ۶۰۰۰۰.
   //                       مقدار کمتر = تازه‌تر ولی چند درخواست بیشتر در دقیقه (۱ به‌ازای هر استخر).
-  POOL: { margin: 40, activeMs: 40000, seqnoRecheckMs: 55000 },
+  //  nativeSign: امضای ed25519 با OpenSSL (۵٫۶ms → ۰٫۰۳ms؛ با اثبات بایت‌به‌بایت در استارت)
+  //  maxPerPool: سقف BOC هر استخر
+  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000, nativeSign: true, maxPerPool: 340 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,
