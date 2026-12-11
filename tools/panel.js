@@ -30,6 +30,9 @@ const cfg = require('../config');
 const { deriveAddresses } = require('../src/lib/boc');
 
 const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '0.0.0.0', port: 8899, token: '' };
+// همان تقسیم بین سرورها (SNIPER_WALLETS): پنل هر نمونه فقط ولت‌های همان نمونه را نشان می‌دهد
+const SHARD = String(process.env.SNIPER_WALLETS || '').split(',').map((x) => x.trim()).filter(Boolean);
+if (SHARD.length) cfg.WALLETS = cfg.WALLETS.filter((w) => SHARD.includes(w.id));
 // روی Railway/هر PaaS، پورت را پلتفرم با env PORT می‌دهد و ترافیک فقط به همان پورت می‌رسد.
 // روی VPS معمولی (بدون PORT) همان PANEL.port استفاده می‌شود — رفتار قبلی دست‌نخورده.
 const PORT = Number(process.env.PORT) || PANEL.port;
@@ -41,7 +44,9 @@ const STATUS = path.join(LOGDIR, 'status.json');
 const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
 
 const BAL = {
-  refreshSec: (PANEL.balanceRefreshSec || 60),
+  // ۰ = کاملاً خاموش: پنل هیچ درخواست موجودی/جتون/NFT نمی‌زند (فقط وضعیت و لاگ‌ها)
+  off: Number(PANEL.balanceRefreshSec) === 0,
+  refreshSec: Number(PANEL.balanceRefreshSec) > 0 ? Number(PANEL.balanceRefreshSec) : 60,
   slices: Math.max(1, PANEL.balanceSlices || 3),
   keys: (PANEL.balanceKeys || []), // شناسه‌های کلید TONAPI برای پنل (خالی = همه)
 };
@@ -74,7 +79,8 @@ const walletsView = []; // [{id, words, listen, fire, versions: {v3R2: {friendly
       walletsView.push({ id: w.id, words: w.words, listen: w.listen, fire: w.fire, versions: {}, error: String(e.message || e).slice(0, 80) });
     }
   }
-  console.log(`پنل: ${walletsView.length} ولت شناخته شد — پولینگ موجودی هر ${BAL.refreshSec}s در ${BAL.slices} نوبت`);
+  console.log(`پنل: ${walletsView.length} ولت شناخته شد — ` +
+    (BAL.off ? 'پولینگ موجودی خاموش است (PANEL.balanceRefreshSec=0)' : `پولینگ موجودی هر ${BAL.refreshSec}s در ${BAL.slices} نوبت`));
   balances.version = 0; // شروع پولینگ
   await pollTick();
 })();
@@ -217,7 +223,7 @@ async function pollTick() {
 }
 // تیک ۵ ثانیه‌ای: نشانی‌های کهنه (>۶۰ثانیه) در هر تیک فقط ۱/۳شان تازه می‌شوند
 // و آدرس‌های دارای رویداد تازه (واریز/شلیک) فوری — میانگین: کمتر از ۱ درخواست بر ثانیه
-setInterval(() => { pollTick().catch(() => {}); }, 5000).unref();
+setInterval(() => { if (!BAL.off) pollTick().catch(() => {}); }, 5000).unref();
 
 // ---------- وضعیت برداشت‌ها ----------
 function readWJobs() {
