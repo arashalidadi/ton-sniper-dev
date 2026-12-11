@@ -27,7 +27,7 @@ async function runSeqno(raw) {
   console.log('=== runGetMethod seqno روی حساب‌های مختلف ===');
   for (const w of cfg.WALLETS) {
     const d = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
-    for (const v of ['v4R2', 'v3R2', 'v5R1']) {
+    for (const v of ['v4R2', 'v3R2', 'v3R1', 'v5R1']) {
       const raw = d.addresses[v].raw;
       let ta = '';
       try {

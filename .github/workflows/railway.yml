@@ -1,0 +1,49 @@
+name: railway-deploy
+
+# چرا این workflow؟ برای «هر push → دیپلوی روی Railway» بدون دست‌زدن به پنل Railway.
+# پیش‌نیاز (یک‌بار برای هر اکانت/پروژه):
+#   1) Settings → Secrets and variables → Actions → New repository secret
+#        RAILWAY_TOKEN  = توکن پروژهٔ Railway (Project Settings → Tokens)
+#   2) (اختیاری) Variables → RAILWAY_SERVICE = نام سرویس (پیش‌فرض: ton-sniper)
+# اگر ترجیح می‌دهی از Integration خود Railway استفاده کنی، این فایل را ندیده بگیر؛
+# Railway خودش با هر push روی برنچ انتخابی، بیلد Dockerfile را انجام می‌دهد.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/89d8054c-ton-sniper-dev
+
+concurrency:
+  group: railway-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: بررسی وجود توکن
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          if [ -z "${RAILWAY_TOKEN:-}" ]; then
+            echo "::error::secret RAILWAY_TOKEN تنظیم نشده — Settings → Secrets → Actions"
+            exit 1
+          fi
+
+      - name: نصب Railway CLI
+        run: npm i -g @railway/cli
+
+      - name: دیپلوی
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          SVC: ${{ vars.RAILWAY_SERVICE || 'ton-sniper' }}
+        run: |
+          echo "→ railway up (service=$SVC)"
+          railway up --ci --service "$SVC"

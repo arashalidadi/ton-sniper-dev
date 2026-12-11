@@ -1,0 +1,14 @@
+# .dockerignore — آنچه هرگز نباید وارد ایمیج شود
+.git
+.gitignore
+node_modules
+npm-debug.log*
+logs
+runtime
+*.bak
+config.js.bak-*
+seeds-export-*.json
+secrets*.json
+.DS_Store
+docs
+.env

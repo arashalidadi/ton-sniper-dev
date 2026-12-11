@@ -42,6 +42,22 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log(`  TON-SNIPER — حالت: ${MODE.toUpperCase()} | شبکه: ${NET.toUpperCase()} | شروع...`);
   console.log('='.repeat(78));
 
+  // ---------- ۰) تقسیم ولت‌ها بین چند سرور (اختیاری) ----------
+  //  SNIPER_WALLETS=W01,W02,W03  → این نمونه فقط همان ولت‌ها را گوش می‌دهد و شلیک می‌کند.
+  //  برای دیپلوی روی چند سرور کم‌منبع (Railway و…): همان ایمیج، همان config، فقط env فرق می‌کند.
+  const shardEnv = String(process.env.SNIPER_WALLETS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (shardEnv.length) {
+    const all = cfg.WALLETS.map((w) => w.id);
+    const unknown = shardEnv.filter((id) => !all.includes(id));
+    cfg.WALLETS = cfg.WALLETS.filter((w) => shardEnv.includes(w.id));
+    if (!cfg.WALLETS.length) {
+      console.error(`[FATAL] SNIPER_WALLETS=${shardEnv.join(',')} با هیچ ولتی در config جور نیست (موجود: ${all.join(',')})`);
+      process.exit(2);
+    }
+    console.log(`  تقسیم بین سرورها (SNIPER_WALLETS): ${cfg.WALLETS.length}/${all.length} ولت — ${cfg.WALLETS.map((w) => w.id).join(', ')}`);
+    if (unknown.length) console.log(`  ⚠ شناسهٔ ناشناخته در SNIPER_WALLETS (نادیده): ${unknown.join(', ')}`);
+  }
+
   // ---------- ۰) زیرساخت: rpc، بودجهٔ کلیدها، فرماندار ----------
   const rpc = new RpcPool({
     net: NET,

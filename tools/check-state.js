@@ -32,7 +32,7 @@ function pad(s, n) { return String(s).padEnd(n); }
     const { addresses } = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
     const lock = w.listen.filter((v) => !w.fire.includes(v));
     console.log(`${pad(w.id + (w.words === 12 ? ' (۱۲ک)' : ''), 10)} listen=[${w.listen.join(',')}] fire=[${w.fire.join(',')}]${lock.length ? ' فقط‌گوش:' + lock.join(',') : ''}`);
-    for (const v of ['v3R2', 'v4R2', 'v5R1']) {
+    for (const v of ['v3R1', 'v3R2', 'v4R2', 'v5R1']) {
       try {
         const info = await rpc.accInfo(addresses[v].raw);
         const seq = info.status === 'active' ? await rpc.seqno(addresses[v].raw) : 0;

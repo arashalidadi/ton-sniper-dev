@@ -11,7 +11,10 @@
     "analyze": "node tools/analyze-run.js",
     "gen": "node tools/gen-wallets.js",
     "fund": "node tools/fund-wallets.js",
-    "selftest": "node tools/selftest.js"
+    "selftest": "node tools/selftest.js",
+    "stream": "node tools/stream.js",
+    "recfg": "node tools/reconfig.js",
+    "proof-dest": "node tools/proof-dest.js"
   },
   "license": "UNLICENSED",
   "private": true,

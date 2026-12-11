@@ -336,7 +336,7 @@ class WithdrawManager {
   async _buildWalletCtx(walletId, version) {
     const w = this.walletById.get(walletId);
     const key = await keyPairOf(w.mnemonic);
-    if (version === 'v3R2' || version === 'v4R2') {
+    if (version === 'v3R1' || version === 'v3R2' || version === 'v4R2') {
       const rpcUrl = this.net === 'testnet' ? 'https://testnet.toncenter.com/api/v2/jsonRPC' : 'https://toncenter.com/api/v2/jsonRPC';
       const tw = new TonWeb(new TonWeb.HttpProvider(rpcUrl, { apiKey: '-' }));
       const wallet = new (tw.wallet.all[version])(tw.provider, { publicKey: key.publicKey });

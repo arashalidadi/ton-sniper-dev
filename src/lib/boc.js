@@ -1,5 +1,5 @@
 /**
- * lib/boc.js — سازندهٔ BOC برای هر (ولت × نسخه): v3R2/v4R2 با tonweb، v5R1 با @ton/ton
+ * lib/boc.js — سازندهٔ BOC برای هر (ولت × نسخه): v3R1/v3R2/v4R2 با tonweb، v5R1 با @ton/ton
  *
  * یافته‌های اثبات‌شدهٔ پروژه (لاگ + اجرای زنجیره‌ای):
  *  • سید ۱۲ یا ۲۴ کلمه‌ای فقط در «استخراج کلید» نقش دارد؛ ۱۲ کلمه‌ای با مسیر استاندارد
@@ -33,6 +33,13 @@ const TON = 1e9;
  */
 const BOC_VALID_SEC = 600;
 
+/**
+ * نسخه‌هایی که با tonweb ساخته می‌شوند (همان خانوادهٔ WalletV3/V4).
+ * v3R1 هم پشتیبانی می‌شود: ساختار پیام/امضا یکسان است و فقط نسخهٔ قرارداد فرق دارد؛
+ * TonWeb آن را در wallet.all.v3R1 دارد. (v3R1 قدیمی‌تر است و کارمزد/رفتارش مثل v3R2 است)
+ */
+const TONWEB_VERSIONS = ['v3R1', 'v3R2', 'v4R2'];
+
 /** کلید از سید ۱۲/۲۴ کلمه‌ای — هر دو با الگوریتم استاندارد اکوسیستم TON */
 async function keyPairOf(mnemonic) {
   const words = mnemonic.trim().split(/\s+/);
@@ -44,7 +51,7 @@ async function keyPairOf(mnemonic) {
   return { publicKey: Buffer.from(kp.publicKey), secretKey: Buffer.from(kp.secretKey) };
 }
 
-/** آدرس هر سه نسخه از یک سید — خروجی: {v3R2, v4R2, v5R1} هرکدام {raw, friendly} */
+/** آدرس همهٔ نسخه‌های پشتیبانی‌شده از یک سید — خروجی: {v3R1, v3R2, v4R2, v5R1} هرکدام {raw, friendly} */
 async function deriveAddresses({ mnemonic, net }) {
   const key = await keyPairOf(mnemonic);
   const rpc = net === 'testnet'
@@ -52,7 +59,7 @@ async function deriveAddresses({ mnemonic, net }) {
     : 'https://toncenter.com/api/v2/jsonRPC';
   const tw = new TonWeb(new TonWeb.HttpProvider(rpc, { apiKey: '-' }));
   const out = {};
-  for (const v of ['v3R2', 'v4R2']) {
+  for (const v of TONWEB_VERSIONS) {
     const w = new (tw.wallet.all[v])(tw.provider, { publicKey: key.publicKey });
     const a = await w.getAddress();
     out[v] = { raw: a.toString(false, false, false), friendly: a.toString(true, true, net === 'testnet') };
@@ -73,7 +80,7 @@ async function deriveAddresses({ mnemonic, net }) {
 async function createBuilder({ mnemonic, version, net }) {
   const key = await keyPairOf(mnemonic);
 
-  if (version === 'v3R2' || version === 'v4R2') {
+  if (TONWEB_VERSIONS.includes(version)) {
     const rpc = net === 'testnet'
       ? 'https://testnet.toncenter.com/api/v2/jsonRPC'
       : 'https://toncenter.com/api/v2/jsonRPC';
@@ -136,4 +143,4 @@ function addressHash(str) {
   return a.toString(false, false, false).split(':')[1].toLowerCase();
 }
 
-module.exports = { createBuilder, deriveAddresses, keyPairOf, addressHash, TON };
+module.exports = { TONWEB_VERSIONS, createBuilder, deriveAddresses, keyPairOf, addressHash, TON };

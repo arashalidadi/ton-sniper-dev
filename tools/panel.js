@@ -30,6 +30,10 @@ const cfg = require('../config');
 const { deriveAddresses } = require('../src/lib/boc');
 
 const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '0.0.0.0', port: 8899, token: '' };
+// روی Railway/هر PaaS، پورت را پلتفرم با env PORT می‌دهد و ترافیک فقط به همان پورت می‌رسد.
+// روی VPS معمولی (بدون PORT) همان PANEL.port استفاده می‌شود — رفتار قبلی دست‌نخورده.
+const PORT = Number(process.env.PORT) || PANEL.port;
+const HOST = process.env.PANEL_HOST || PANEL.host || '0.0.0.0';
 const LOGDIR = path.join(__dirname, '..', 'logs');
 const RUNTIME = path.join(__dirname, '..', 'runtime');
 const CMDDIR = path.join(RUNTIME, 'cmd');
@@ -499,6 +503,14 @@ function authed(req) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  // healthcheck پلتفرم (Railway/…): بدون توکن، سبک، بی‌اثر روی برنامه
+  if (url.pathname === '/healthz') {
+    let wsAlive = null;
+    try { wsAlive = JSON.parse(fs.readFileSync(STATUS, 'utf8')).ws; } catch (e) { /* هنوز نوشته نشده */ }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, ts: Date.now(), ws: wsAlive }));
+    return;
+  }
   if (url.pathname === '/api/withdraw' && req.method === 'POST') {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
     let body = '';
@@ -556,8 +568,7 @@ const server = http.createServer((req, res) => {
   res.end(PAGE);
 });
 
-const HOST = PANEL.host || '0.0.0.0';
-server.listen(PANEL.port, HOST, () => {
+server.listen(PORT, HOST, () => {
   // نشانی «قابل بازکردن» — نه 0.0.0.0؛ با توکن کامل تا کاربر مستقیم باز کند و صفحه خالی نبیند
   let lanIp = '127.0.0.1';
   try {
@@ -569,7 +580,7 @@ server.listen(PANEL.port, HOST, () => {
       if (lanIp !== '127.0.0.1') break;
     }
   } catch (e) { /* پیش‌فرض localhost */ }
-  const full = `http://${lanIp}:${PANEL.port}/?token=${TOKEN || '(توکن خالی — بدون توکن باز می‌شود)'}`;
+  const full = `http://${lanIp}:${PORT}/?token=${TOKEN || '(توکن خالی — بدون توکن باز می‌شود)'}`;
   console.log('پنل کنترل آماده است — این نشانی را در مرورگر باز کنید:');
   console.log(`  ${full}`);
   console.log('  (همین نشانی کافی است؛ اگر فقط http://IP:PORT باز کنید صفحه «توکن لازم است» می‌بینید)');

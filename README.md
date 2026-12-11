@@ -96,6 +96,33 @@ node tools/reconfig.js --seed-file /tmp/w1.seed --dest-file deploy/dest-pool.txt
 `POOL.activeMs/seqnoRecheckMs` — و کلیدها/BURST/COMMENTS/ENDPOINTS را همان‌طور منتقل می‌کند.
 گزینه‌ها: `--dry-run`، `--mode`، `--versions`، `--wallet-id`، `--withdraw on`، `--panel on`.
 
+### نسخهٔ v3R1 (اضافه‌شده)
+همهٔ مسیرها مثل بقیهٔ نسخه‌هاست: `listen`/`fire` بگذار و تمام —
+آدرس، استخر BOC، گوش‌دادن و شلیک خودکار ساخته می‌شود.
+```js
+{ id: 'W01', mnemonic: '…', listen: ['v3R1','v3R2','v4R2'], fire: ['v3R1','v3R2','v4R2'] },
+```
+(نسخه‌های پشتیبانی‌شده: **v3R1 · v3R2 · v4R2 · v5R1**)
+
+### دیپلوی روی Railway / هر Docker (چند سرور با یک مخزن)
+- `Dockerfile` + `deploy/railway-entry.sh` + `railway.json` آماده است؛ کانتینر
+  `watchtower` را در فورگراند و `panel` را روی `$PORT` اجرا می‌کند (healthcheck: `/healthz`).
+- **تقسیم ولت‌ها بین سرورها** با یک متغیر، بدون تغییر کد:
+  `SNIPER_WALLETS=W01,W02,…,W13` ⇒ این نمونه فقط همان ولت‌ها را گوش می‌دهد/شلیک می‌کند.
+- `config.js` در همین مخزن کامیت شده است (پیش از این، دیپلوی با
+  `Cannot find module '../config'` می‌افتاد).
+- راهنمای گام‌به‌گام: [`deploy/RAILWAY.md`](deploy/RAILWAY.md)
+
+### جریان پیوستهٔ BOC (تست بار / ارسال مداوم به یک آدرس دلخواه)
+```bash
+npm run stream -- --wallet W01 --version v4R2 --dest-index 0 --rate 100
+#   chain (پیش‌فرض): هر BOC با seqno بعدی (تراکنش واقعی) | load: چرخشی و تقریباً صفر CPU
+#   --to 0:…  آدرس دلخواه | --secs 60  مدت | --dry  فقط ساخت و نمایش (هیچ ارسالی)
+```
+خروجی ثانیه‌ای: `sent / ok / 429 / state / built / reservoir / cpu% / rss`.
+BOCها با همان سیاست برنامه ساخته می‌شوند (چرخش مقصد × کامنت انسانی × نمک) و ارسال با
+همان فرماندار/سقف کلیدها ⇒ بدون 429. ابزار پروسهٔ جداست؛ مسیر داغ `watchtower` دست نمی‌خورد.
+
 ### مقصدها و ظاهر طبیعی برداشت‌ها
 - **تست**: `DEST.mode='single'` → همه‌چیز به خزانه برمی‌گردد.
 - **پروداکشن**: `npm run gen -- --count 20 --words 24 --role destination --apply`

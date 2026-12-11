@@ -37,7 +37,7 @@ const TonWeb = require('tonweb');
 
 const ROOT = path.resolve(__dirname, '..');
 const CFG = path.join(ROOT, 'config.js');
-const VALID_VERSIONS = ['v3R2', 'v4R2', 'v5R1'];
+const VALID_VERSIONS = ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
 
 const die = (m) => { console.error('✗ ' + m); process.exit(1); };
 const say = (m) => console.log(m);

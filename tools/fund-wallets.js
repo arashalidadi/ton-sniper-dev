@@ -68,7 +68,7 @@ const rpc = new RpcPool({
     for (const w of cfg.WALLETS) {
       if (who !== 'all' && who.toUpperCase() !== w.id.toUpperCase()) continue;
       const { addresses } = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
-      const vers = ver === 'all' ? ['v3R2', 'v4R2', 'v5R1'] : [ver === 'v3' ? 'v3R2' : ver === 'v4' ? 'v4R2' : 'v5R1'];
+      const vers = ver === 'all' ? ['v3R1', 'v3R2', 'v4R2', 'v5R1'] : [ver === 'v3' ? 'v3R2' : ver === 'v3r1' ? 'v3R1' : ver === 'v4' ? 'v4R2' : 'v5R1'];
       for (const v of vers) targets.push({ walletId: w.id, version: v, raw: addresses[v].raw, friendly: addresses[v].friendly });
     }
   }

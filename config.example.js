@@ -26,7 +26,8 @@ const MODE = process.env.SNIPER_MODE || 'dev';
 const NETWORK = MODE === 'production' ? 'mainnet' : 'testnet';
 
 // ─────────── ۲) نسخه‌های ولت ───────────
-const ALL_VERSIONS = ['v3R2', 'v4R2', 'v5R1'];
+//  v3R1 هم پشتیبانی می‌شود (همان خانوادهٔ v3R2؛ ساخت BOC/گوش‌دادن/شلیک مثل بقیه)
+const ALL_VERSIONS = ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
 
 // ─────────── ۳) ولت‌های ۲۴ کلمه‌ای تحت نظارت ───────────
 //  برای هر ولت مشخص می‌کنید:
@@ -140,11 +141,13 @@ const STABILITY = {
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   //  POOL.activeMs      → هر چند ثانیه استخر BOC اکانتِ فعال کامل بازسازی شود
-  //                       (باید کمتر از اعتبار پیام = ۶۰۰ ثانیه بماند؛ ۴۸۰۰۰۰ = ۸ دقیقه)
+  //                       (باید کمتر از اعتبار پیام = ۶۰۰ ثانیه بماند؛ ۴۰۰۰۰ = ۴۰ ثانیه)
+  //                       ⚠ روی سرور کم‌منبع (Railway/۱ هسته) ۴۸۰۰۰۰ بگذارید: با ۷۴ استخر،
+  //                       ۴۰ ثانیه یعنی ~۵ هسته CPU فقط برای بازسازی، ۴۸۰ ثانیه یعنی ~۰.۴
   //  POOL.seqnoRecheckMs→ هر چند ثانیه seqno دوباره خوانده شود حتی وقتی استخر پر است؛
   //                       اگر عوض شده باشد استخر فوراً بازسازی می‌شود. سقف سخت: ۶۰۰۰۰.
   //                       مقدار کمتر = تازه‌تر ولی چند درخواست بیشتر در دقیقه (۱ به‌ازای هر استخر).
-  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000 },
+  POOL: { margin: 40, activeMs: 40000, seqnoRecheckMs: 55000 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,

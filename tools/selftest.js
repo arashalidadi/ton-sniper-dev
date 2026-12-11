@@ -35,7 +35,7 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
   ok(wordsOk, 'طول سیدها (۱۲/۲۴) و سازگاری listen/fire درست');
   // فقط نسخه‌هایی که در ALL_VERSIONS اعلام شده‌اند لازم است شنیده شوند
   // (configهایی که v5 را کامل کنار گذاشته‌اند نباید قرمز شوند)
-  const mustListen = cfg.ALL_VERSIONS || ['v3R2', 'v4R2', 'v5R1'];
+  const mustListen = cfg.ALL_VERSIONS || ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
   ok(mustListen.every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), `پوشش نسخه‌های ALL_VERSIONS (${mustListen.join(', ')}) در گوش‌دادن`);
   ok(cfg.DEST.single && cfg.DEST.single.startsWith('0:'), 'مقصد single فرم RAW است (bounce نمی‌شود)');
 
@@ -43,7 +43,7 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
   console.log('— آدرس‌ها —');
   for (const w of cfg.WALLETS) {
     const d = await deriveAddresses({ mnemonic: w.mnemonic, net: cfg.NETWORK });
-    console.log(`  ${w.id} (${w.words}ک): v3=${d.addresses.v3R2.friendly}`);
+    console.log(`  ${w.id} (${w.words}ک): v3R1=${d.addresses.v3R1.friendly}` + `\n       v3R2=${d.addresses.v3R2.friendly}`);
     console.log(`       v4=${d.addresses.v4R2.friendly}`);
     console.log(`       v5=${d.addresses.v5R1.friendly}`);
   }

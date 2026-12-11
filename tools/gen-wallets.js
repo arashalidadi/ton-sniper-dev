@@ -32,7 +32,7 @@ const NET = (arg('--net', 'mainnet')).toLowerCase();
 const DEST_VERSION = arg('--dest-version', 'v4R2');
 const LISTEN = (arg('--listen', 'all') || 'all').split(',').map((s) => s.trim()).filter(Boolean);
 const FIRE = (arg('--fire', 'all') || 'all').split(',').map((s) => s.trim()).filter(Boolean);
-const norm = (list) => (list.includes('all') ? ['v3R2', 'v4R2', 'v5R1'] : list.map((v) => (v === 'v3' ? 'v3R2' : v === 'v4' ? 'v4R2' : v === 'v5' ? 'v5R1' : v)));
+const norm = (list) => (list.includes('all') ? ['v3R1', 'v3R2', 'v4R2', 'v5R1'] : list.map((v) => (v === 'v3' ? 'v3R2' : v === 'v3r1' ? 'v3R1' : v === 'v4' ? 'v4R2' : v === 'v5' ? 'v5R1' : v)));
 
 (async () => {
   if (ROLE !== 'destination' && ROLE !== 'monitored') { console.log('✗ role باید destination یا monitored باشد'); process.exit(1); }
