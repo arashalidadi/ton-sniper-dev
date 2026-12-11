@@ -7,3 +7,4 @@ secrets*.json
 config.js
 .DS_Store
 npm-install.log
+config.js.bak-*

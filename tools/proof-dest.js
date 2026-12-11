@@ -1,38 +1,71 @@
-/** proof-dest.js — اثبات زندهٔ مقصد برداشت در مود production (بدون هیچ ارسالی) */
+/**
+ * proof-dest.js — اثبات زندهٔ مقصد برداشت (بدون هیچ ارسالی به شبکه)
+ *
+ * چه چیزی را ثابت می‌کند؟
+ *   ۱) DEST.mode و destList واقعیِ برنامه را نشان می‌دهد (همان خط ۶۶ watchtower.js)
+ *   ۲) چرخش مقصدها: در یک انفجار، هر ۶۰ آدرس چند بار سهم می‌گیرد (یک‌به‌یک، نه تصادفی)
+ *   ۳) برای هر نسخهٔ شلیکی و «هر یک از مقصدها» یک BOC واقعی می‌سازد و هش مقصد را
+ *      از بایت‌های همان BOC امضاشده بیرون می‌کشد و با مقدار اعلام‌شده مقایسه می‌کند.
+ *
+ * اجرا:  node tools/proof-dest.js
+ * خروج با کد ۰ یعنی همهٔ مقصدها داخل BOC تأیید شدند.
+ */
 const cfg = require('../config');
 const { createBuilder } = require('../src/lib/boc');
-const { parseDepositDest } = require('../src/lib/boc-fast');
 const { CommentSource } = require('../src/lib/comments');
-const TonWeb = require('tonweb');
+const { destHashesIn, hashOf, friendly } = require('./boc-dest');
 
 (async () => {
   // دقیقاً همان خط ۶۶ watchtower.js
   const destList = (cfg.DEST.mode === 'pool' && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single];
-  const source = new CommentSource(cfg.COMMENTS, destList, 340);
+  const poolTarget = Math.ceil((cfg.BURST.TA_RPS + cfg.BURST.TC_RPS) * (cfg.BURST.MS / 1000)) + cfg.STABILITY.POOL.margin;
+  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget);
 
-  console.log('=== نتیجه ===');
-  console.log('NETWORK:', cfg.NETWORK);
-  console.log('DEST.mode:', cfg.DEST.mode, '| SNIPER_DEST_MODE env:', process.env.SNIPER_DEST_MODE || '(تنظیم نشده)');
-  console.log('destList (مقصدهای چرخشی):', destList);
-  console.log('TREASURY.raw:', cfg.TREASURY.raw, '| یکی است؟', destList[0] === cfg.TREASURY.raw);
-  console.log('source.describe:', source.describe());
-  for (let i = 0; i < 3; i++) {
+  console.log('=== config و مقصدها ===');
+  console.log('NETWORK          :', cfg.NETWORK);
+  console.log('DEST.mode        :', cfg.DEST.mode, '| SNIPER_DEST_MODE env:', process.env.SNIPER_DEST_MODE || '(تنظیم نشده)');
+  console.log('تعداد مقصد        :', destList.length, '| یکتا:', new Set(destList).size);
+  console.log('DEST.single      :', cfg.DEST.single, '(در حالت pool فقط برای پیش‌گرم سوکت استفاده می‌شود)');
+  console.log('source           :', source.describe());
+  console.log('اندازهٔ انفجار     :', poolTarget, 'BOC در هر (ولت×نسخه)');
+
+  // ── ۲) چرخش: هر مقصد چند بار در یک انفجار ──
+  const hits = new Map();
+  for (let i = 0; i < poolTarget; i++) {
     const s = source.next();
-    console.log(`  نمونهٔ source.next()#${i + 1}: dest=${s.destRaw} | comment="${s.comment}"`);
+    hits.set(s.destRaw, (hits.get(s.destRaw) || 0) + 1);
+  }
+  const counts = [...hits.values()];
+  console.log('\n=== چرخش در یک انفجار ===');
+  console.log(`  مقصدهای استفاده‌شده: ${hits.size}/${destList.length} | سهم هر مقصد: ${Math.min(...counts)} تا ${Math.max(...counts)} BOC`);
+  if (hits.size !== destList.length) console.log('  ⚠ بعضی مقصدها در این انفجار استفاده نشدند (DEST.pool را چک کنید)');
+
+  // ── ۳) اثبات بایتی: مقصد داخل BOC ──
+  console.log('\n=== اثبات بایتی (هر مقصد × هر نسخهٔ شلیکی) ===');
+  let checked = 0;
+  let failed = 0;
+  for (const w of cfg.WALLETS) {
+    for (const version of w.fire) {
+      const b = await createBuilder({ mnemonic: w.mnemonic, version, net: cfg.NETWORK });
+      const t0 = Date.now();
+      for (let i = 0; i < destList.length; i++) {
+        const destRaw = destList[i];
+        const item = await b.build({ destRaw, comment: 'proof' }, 1); // seqno=1 — بدون تماس با شبکه
+        const hit = destHashesIn(item.boc).has(hashOf(destRaw));
+        checked++;
+        if (!hit) { failed++; console.log(`  ✗ ${w.id}|${version} مقصد ${destRaw} داخل BOC پیدا نشد`); }
+      }
+      console.log(`  ${failed ? '✗' : '✓'} ${w.id}|${version}: ${destList.length}/${destList.length} مقصد داخل BOC تأیید شد (${Date.now() - t0} ms)`);
+    }
   }
 
-  const friendly = (raw) => new TonWeb.Address(raw).toString(true, true, true).replace(/\./g, '');
-  const nonBounce = (raw) => new TonWeb.Address(raw).toString(false, true, true).replace(/\./g, '');
-  console.log('فرم دوستانهٔ bounceable (UQ…):', friendly(destList[0]));
-  console.log('فرم دوستانهٔ non-bounceable (0Q…):', nonBounce(destList[0]));
-
-  // ساخت BOC واقعی TON (v4R2 و v5R1) — فقط ساخت، هیچ ارسالی
-  for (const v of ['v4R2', 'v5R1']) {
-    const b = await createBuilder({ mnemonic: cfg.WALLETS[0].mnemonic, version: v, net: 'mainnet' });
-    const s = source.next();
-    const item = await b.build({ destRaw: s.destRaw, comment: s.comment }, 1); // seqno=1 — بدون تماس با شبکه
-    const inside = await parseDepositDest(item.boc);
-    console.log(`BOC ${v}: dest داخل بایت‌های BOC = 0:${inside} | با مقصد اعلام‌شده یکی است؟ ${inside === s.destRaw.split(':')[1]}`);
-    console.log(`BOC ${v}: هش یکتا = ${item.hash.slice(0, 16)}… | comment="${item.comment}"`);
+  // ── ۴) فرم خوانا ──
+  console.log('\n=== فرم خوانا (برای تطبیق چشمی با اکسپلورر) ===');
+  for (const d of destList.slice(0, 3)) {
+    console.log(`  ${d}\n    bounceable: ${friendly(d, true)}  |  non-bounceable: ${friendly(d, false)}`);
   }
-})().catch((e) => { console.log('ERR', e); process.exit(1); });
+  if (destList.length > 3) console.log(`  … و ${destList.length - 3} آدرس دیگر`);
+
+  console.log(`\n${failed === 0 ? '═══ همهٔ مقصدها تأیید شدند' : '═══ ' + failed + ' خطا'} — ${checked} BOC ساخته و دیکود شد ═══`);
+  process.exit(failed === 0 ? 0 : 1);
+})().catch((e) => { console.log('ERR', e); process.exit(2); });

@@ -33,7 +33,10 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     for (const v of w.fire) if (!w.listen.includes(v)) { wordsOk = false; console.log(`    ✗ ${w.id}: fire شامل ${v} ولی listen نه — شلیک از نسخهٔ ناشنیده ممنوع`); }
   }
   ok(wordsOk, 'طول سیدها (۱۲/۲۴) و سازگاری listen/fire درست');
-  ok(['v3R2', 'v4R2', 'v5R1'].every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), 'پوشش هر سه نسخه در گوش‌دادن');
+  // فقط نسخه‌هایی که در ALL_VERSIONS اعلام شده‌اند لازم است شنیده شوند
+  // (configهایی که v5 را کامل کنار گذاشته‌اند نباید قرمز شوند)
+  const mustListen = cfg.ALL_VERSIONS || ['v3R2', 'v4R2', 'v5R1'];
+  ok(mustListen.every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), `پوشش نسخه‌های ALL_VERSIONS (${mustListen.join(', ')}) در گوش‌دادن`);
   ok(cfg.DEST.single && cfg.DEST.single.startsWith('0:'), 'مقصد single فرم RAW است (bounce نمی‌شود)');
 
   // ۲) آدرس‌ها

@@ -112,6 +112,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         rpc,
         logj,
         activeMs: cfg.STABILITY.POOL.activeMs,
+        seqnoRecheckMs: S.POOL.seqnoRecheckMs,
         onReady: (tag, size, target) => {
           if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
         },

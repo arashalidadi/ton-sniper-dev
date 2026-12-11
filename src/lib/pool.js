@@ -11,8 +11,11 @@
  * نکتهٔ مهم: وقتی استخر پر است هیچ درخواست الکی زده نمی‌شود (قبلاً پمپ هر ~۳۰۰ms seqno
  * می‌خواند و هزاران درخواست بی‌دلیل به تون‌سنتر می‌فرستاد). خواندن seqno فقط:
  *   • استخر پر نیست (در حال پر شدن)
- *   • اکانت خاموش (seqno=0) و هر ۶۰ ثانیه یک‌بار برای تشخیص فعال‌شدن
- *   • بازسازی دوره‌ای ۴۰ ثانیه‌ای اکانت فعال (tickPeriodic)
+ *   • هر seqnoRecheckMs (پیش‌فرض ۵۵ ثانیه — سقف سخت ۶۰ ثانیه) حتی وقتی استخر پر است:
+ *     اگر seqno عوض شده باشد، BOCهای استخر بی‌اعتبار شده‌اند → خودکار rebuild
+ *     (این همان «سکنو باید حداقل هر یک دقیقه خوانده شود» است؛ هزینه: ۱ درخواست در
+ *     دقیقه به‌ازای هر استخر — نه بیشتر)
+ *   • بازسازی دوره‌ای اکانت فعال (tickPeriodic، هر activeMs)
  * روی خطا هم عقب‌نشینی تصاعدی تا ۳۰ ثانیه — سیلِ تلاش ممنوع.
  */
 class BocPool {
@@ -25,7 +28,7 @@ class BocPool {
    * @param logj       لاگر
    * @param onReady    (tag, size, target)
    */
-  constructor({ tag, target, builder, source, rpc, logj, onReady, activeMs }) {
+  constructor({ tag, target, builder, source, rpc, logj, onReady, activeMs, seqnoRecheckMs }) {
     this.tag = tag;
     this.target = target;
     this.builder = builder;
@@ -43,6 +46,11 @@ class BocPool {
     // بازسازی دوره‌ای اکانت فعال — هماهنگ با اعتبار ۶۰۰ ثانیهٔ پیام‌ها (BOC_VALID_SEC در boc.js):
     // هر ۴۸۰ ثانیه؛ قبلاً ۴۰ ثانیه بود و چرخهٔ بی‌پایان بازسازی + هزاران درخواست می‌ساخت
     this.activeMs = activeMs || 480000;
+    // بازخوانی دوره‌ای seqno (حتی وقتی استخر پر است) — سقف سخت ۶۰ ثانیه:
+    // اگر seqno عوض شود، تمام BOCهای استخر با seqno کهنه‌اند و ارسال‌شان بی‌فایده است،
+    // پس به‌جای انفجارِ هدررفته، استخر با seqno تازه بازسازی می‌شود.
+    const recheck = Number(seqnoRecheckMs) || 55000;
+    this.seqnoRecheckMs = Math.max(5000, Math.min(60000, recheck));
     this.lastSeqnoAt = 0;
     this.errStreak = 0;        // عقب‌نشینی روی خطای پیاپی RPC
     this._refillPending = false;
@@ -72,14 +80,25 @@ class BocPool {
   }
 
   /** پمپ پس‌زمینه: استخر را تا target پر نگه می‌دارد؛ کاملاً غیرمسدودکننده.
-   *  وقتی استخر پر است، خواندن seqno فقط برای اکانتِ خاموش هر ۶۰ ثانیه (تشخیص فعال‌شدن)
-   *  انجام می‌شود — هیچ درخواست الکی تکرار نمی‌شود. */
+   *  وقتی استخر پر است، seqno فقط هر seqnoRecheckMs (۵۵ ثانیه، سقف ۶۰) یک‌بار خوانده
+   *  می‌شود تا اگر عوض شده باشد استخر با seqno تازه بازسازی شود — هیچ درخواست الکی. */
   async _pump() {
     if (!this.pumping) return;
     const full = this.items.length >= this.target;
     try {
-      const needSeqno = !full || (this.neverExpire && Date.now() - this.lastSeqnoAt > 60000);
-      if (needSeqno) await this._readSeqno();
+      const staleSeqno = Date.now() - this.lastSeqnoAt > this.seqnoRecheckMs;
+      const needSeqno = !full || staleSeqno;
+      if (needSeqno) {
+        const prev = this.seqnoKnown ? this.seqnoCache : null;
+        const s = await this._readSeqno();
+        // استخر پر است ولی seqno عوض شده ⇒ BOCهای موجود با seqno کهنه‌اند:
+        // بازسازی فوری (rebuild خودش پمپ تازه را زمان‌بندی می‌کند)
+        if (full && prev !== null && s !== prev) {
+          if (this.logj) this.logj.write({ type: 'seqno-changed', tag: this.tag, from: prev, to: s, ts: Date.now() });
+          this.rebuild('seqno-changed');
+          return;
+        }
+      }
       let builtInThisPass = 0;
       while (this.items.length < this.target && this.pumping) {
         const { destRaw, comment } = this.source.next();

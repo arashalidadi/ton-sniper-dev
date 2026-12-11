@@ -47,7 +47,10 @@ class CommentSource {
     const destRaw = this.dests[i % this.dests.length];
     if (!this.enabled) return { destRaw, comment: '' };
     const commentBase = this.phrases[Math.floor(i / this.dests.length) % this.phrases.length];
-    const pad = ' '.repeat(i % this.salt);
+    // نمک فقط بعد از یک دورِ کاملِ (مقصد × کامنت) عوض می‌شود — با i % salt، دورهٔ تکرار
+    // lcm(dests×phrases, salt) می‌شد و با لیست کامنت کوتاه، ترکیب تکراری در یک انفجار
+    // دیده می‌شد (مثلاً ۱ مقصد × ۵۰ کامنت × ۴ نمک: تکرار در i=100). این‌گونه دوره = حاصل‌ضرب کامل.
+    const pad = ' '.repeat(Math.floor(i / (this.dests.length * this.phrases.length)) % this.salt);
     return { destRaw, comment: commentBase + pad };
   }
 

@@ -139,7 +139,12 @@ const STABILITY = {
   LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
-  POOL: { margin: 40, activeMs: 40000 },
+  //  POOL.activeMs      → هر چند ثانیه استخر BOC اکانتِ فعال کامل بازسازی شود
+  //                       (باید کمتر از اعتبار پیام = ۶۰۰ ثانیه بماند؛ ۴۸۰۰۰۰ = ۸ دقیقه)
+  //  POOL.seqnoRecheckMs→ هر چند ثانیه seqno دوباره خوانده شود حتی وقتی استخر پر است؛
+  //                       اگر عوض شده باشد استخر فوراً بازسازی می‌شود. سقف سخت: ۶۰۰۰۰.
+  //                       مقدار کمتر = تازه‌تر ولی چند درخواست بیشتر در دقیقه (۱ به‌ازای هر استخر).
+  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,
