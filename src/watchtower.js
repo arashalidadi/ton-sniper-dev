@@ -239,7 +239,6 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     tcKeys: cfg.TONCENTER_WS_KEYS,
     rpc,
     pollFallbackMs: S.LISTEN.pollFallbackMs,
-    pollFallbackPerAddrMs: S.LISTEN.pollFallbackPerAddrMs,
     echoGuardMs: S.LISTEN.echoGuardMs,
     dedupMs: S.LISTEN.dedupMs,
     isFired: (boc) => burster.isFired(boc),

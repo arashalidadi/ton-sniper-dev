@@ -6,8 +6,6 @@
  *      - می‌خواند:  logs/status.json (ضربان برنامه) + tail لاگ + runtime/withdraw-jobs.json
  *      - می‌نویسد: runtime/cmd/*.json  (فرمان برداشت توکن/NFT و لغو مأموریت)
  *  • پرس‌وجوی موجودی (TON/جتون/NFT) خودِ پنل انجام می‌دهد، نه برنامهٔ اصلی؛
- *    سه بازهٔ مستقل دارد (TON/جتون/NFT — پایین‌تر: BAL) تا فهرست جتون/NFT که
- *    عملاً هیچ‌وقت عوض نمی‌شود با ریتم موجودی TON خوانده نشود (صرفه‌جویی درخواست)؛
  *    و در لحظهٔ انفجارِ فعال، پولینگ موجودی خودکار مکث می‌کند تا حتی یک بایت
  *    از سقف کلیدها برای شلیک اصلی نگه داشته شود.
  *  • اگر پنل crash کند یا کند شود، گوش‌دادن و شلیک حتی ۱ms هم عوض نمی‌شود.
@@ -38,33 +36,11 @@ const CMDDIR = path.join(RUNTIME, 'cmd');
 const STATUS = path.join(LOGDIR, 'status.json');
 const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
 
-// ---------- تنظیمات پولینگ موجودی ----------
-//  سه بازهٔ «کاملاً مستقل» — چون TON دائم عوض می‌شود ولی جتون/NFT تقریباً هیچ‌وقت:
-//    • TON:   balanceRefreshSec  (پیش‌فرض ۶۰s)  — یک درخواست /accounts/{id}
-//    • جتون:  jettonRefreshSec   (پیش‌فرض ۳۰۰s = ۵ دقیقه) — یک درخواست /jettons
-//    • NFT:   nftRefreshSec      (پیش‌فرض ۹۰۰s = ۱۵ دقیقه) — یک درخواست /nfts
-//  قبلاً هر سه با یک بازه (۱۵–۶۰s) خوانده می‌شدند ⇒ با ۱۵ ولت×۳ نسخه = ۱۳۵ درخواست
-//  در هر چرخه که برای نمایش «جتون روی ولت» کاملاً بی‌مصرف بود و سهم کلید را می‌خورد.
-//  budget (تعداد نوبت در هر تیک ۵ ثانیه) از خودِ بازه‌ها محاسبه می‌شود ⇒ نرخ کل
-//  درخواست‌ها ثابت و پیش‌بینی‌پذیر است: تعداد آدرس‌ها × (۱/TON + ۱/جتون + ۱/NFT).
-//  balanceSlices فقط برای سازگاری با configهای قدیمی پذیرفته می‌شود (دیگر لازم نیست).
-const TICK_MS = 5000;
-const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
-const nz = (v, d) => { const n = Number(v); return (Number.isFinite(n) && n >= 0 && v !== undefined && v !== null) ? n : d; };
 const BAL = {
-  refreshSec: Math.max(10, num(PANEL.balanceRefreshSec, 60)),
-  jettonRefreshSec: Math.max(30, num(PANEL.jettonRefreshSec, num(PANEL.assetRefreshSec, 300))),
-  nftRefreshSec: Math.max(60, num(PANEL.nftRefreshSec, num(PANEL.assetRefreshSec, 900))),
-  slices: Math.max(1, num(PANEL.balanceSlices, 3)), // منسوخ — فقط برای سازگاری
-  minGapMs: nz(PANEL.balanceMinGapMs, 250), // فاصلهٔ حداقلی بین دو درخواست پنل (۰ = بی‌محدود)
-  concurrency: Math.min(6, Math.max(1, num(PANEL.balanceConcurrency, 3))),
+  refreshSec: (PANEL.balanceRefreshSec || 60),
+  slices: Math.max(1, PANEL.balanceSlices || 3),
   keys: (PANEL.balanceKeys || []), // شناسه‌های کلید TONAPI برای پنل (خالی = همه)
 };
-
-/** سقف نوبت هر بخش در هر تیک — طوری که نرخ میانگین دقیقاً برابر بازهٔ خودش شود */
-function partBudget(total, sec) {
-  return Math.max(1, Math.ceil((total * (TICK_MS / 1000)) / Math.max(1, sec)));
-}
 
 const NET = cfg.NETWORK;
 const TONAPI_REST = (cfg.ENDPOINTS && cfg.ENDPOINTS[NET] && cfg.ENDPOINTS[NET].tonapiRest) || cfg.endpoints.tonapiRest;
@@ -94,17 +70,14 @@ const walletsView = []; // [{id, words, listen, fire, versions: {v3R2: {friendly
       walletsView.push({ id: w.id, words: w.words, listen: w.listen, fire: w.fire, versions: {}, error: String(e.message || e).slice(0, 80) });
     }
   }
-  console.log(`پنل: ${walletsView.length} ولت (${addrTotal()} آدرس) شناخته شد — پولینگ TON هر ${BAL.refreshSec}s | جتون هر ${BAL.jettonRefreshSec}s | NFT هر ${BAL.nftRefreshSec}s`);
-  console.log(`  سقف مصرف پنل: ~${estRate().toFixed(2)} درخواست/ثانیه (فاصلهٔ حداقلی ${BAL.minGapMs}ms بین درخواست‌ها)`);
+  console.log(`پنل: ${walletsView.length} ولت شناخته شد — پولینگ موجودی هر ${BAL.refreshSec}s در ${BAL.slices} نوبت`);
   balances.version = 0; // شروع پولینگ
-  // اولین دور کامل «فوری» پر شود (نه به‌اندازهٔ بودجهٔ هر تیک) — با همان دروازهٔ نرخ،
-  // پس ۹ درخواست هر آدرس پشت سر هم ولی با فاصلهٔ balanceMinGapMs می‌رود.
-  forceUntil = Date.now() + Math.min(30000, 3000 + addrTotal() * 3 * BAL.minGapMs);
   await pollTick();
 })();
 
 // ---------- پولینگ موجودی (با مکث در لحظهٔ انفجار) ----------
 const balances = { version: 0, ts: 0, byAddr: {} }; // byAddr[friendly] = {ton, jettons:[], nfts:[], at}
+let pollCursor = 0;
 let polling = false;
 
 function readStatus() {
@@ -139,75 +112,18 @@ async function tonapiGet(pathname, allowNotFound) {
   throw lastErr || new Error('tonapi unreachable');
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/** دروازهٔ نرخ: هیچ دو درخواستِ پنل نزدیک‌تر از BAL.minGapMs از هم نمی‌روند
- *  (زنجیرهٔ Promise — بدون مسابقه، حتی وقتی چند آدرس موازی خوانده می‌شوند). */
-let reqChain = Promise.resolve();
-let lastReqAt = 0;
-function gate() {
-  const p = reqChain.then(async () => {
-    const wait = BAL.minGapMs - (Date.now() - lastReqAt);
-    if (wait > 0) await sleep(wait);
-    lastReqAt = Date.now();
-  });
-  reqChain = p.catch(() => {});
-  return p;
-}
-
-/** همهٔ آدرس‌های تحت نظارت (هر ولت × هر نسخهٔ قابل‌گوش‌دادن) */
-function addrTotal() {
-  let n = 0;
-  for (const w of walletsView) n += Object.keys(w.versions || {}).length;
-  return n;
-}
-
-/** نرخ میانگین درخواست‌های پنل در ثانیه — همان چیزی که در لاگ شروع چاپ می‌شود */
-function estRate() {
-  const n = addrTotal();
-  const r = n * (1 / BAL.refreshSec + 1 / BAL.jettonRefreshSec + 1 / BAL.nftRefreshSec);
-  return BAL.minGapMs > 0 ? Math.min(r, 1000 / BAL.minGapMs) : r;
-}
-
-function recOf(friendly) {
-  let rec = balances.byAddr[friendly];
-  if (!rec) {
-    rec = balances.byAddr[friendly] = {
-      at: 0, ton: null, jettons: [], nfts: [], err: null,
-      atTon: 0, atJetton: 0, atNft: 0, fails: 0, errUntil: 0,
-    };
-  }
-  return rec;
-}
-
-/** خواندن فقط بخش‌هایی که «موعدشان رسیده»: need = {ton, jetton, nft}
- *  هر بخش بازهٔ خودش را دارد ⇒ توکن/NFT دیگر با ریتم موجودی TON خوانده نمی‌شوند. */
-async function pollAddr(view, v, need) {
-  const addr = view && view.versions ? view.versions[v] : null;
-  if (!addr) return;
-  const rec = recOf(addr.friendly);
-  const raw = addr.raw.replace(':', '%3A');
-  const now = Date.now();
-  let failed = false;
-  const fail = (e) => {
-    failed = true;
-    rec.err = String((e && e.message) || e).slice(0, 80);
-  };
-
-  // ۱) موجودی TON — /accounts/{id}
-  if (need.ton) {
+async function pollAddr(view, v, entry) {
+  const addr = view.versions[v];
+  const rec = balances.byAddr[addr.friendly] || (balances.byAddr[addr.friendly] = { at: 0, ton: null, jettons: [], nfts: [], err: null });
+  try {
+    const raw = addr.raw.replace(':', '%3A');
+    // سه درخواست برای هر آدرس — همین حداقل است (داکیومنت TONAPI):
+    //  • /accounts/{id}          → موجودی TON
+    //  • /accounts/{id}/jettons  → «همهٔ» توکن‌ها در یک درخواست (پاسخ: balances)
+    //  • /accounts/{id}/nfts     → «همهٔ» NFTها در یک درخواست (پاسخ: nft_items)
+    const info = await tonapiGet('/accounts/' + raw);
+    rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
     try {
-      await gate();
-      const info = await tonapiGet('/accounts/' + raw);
-      rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
-      rec.atTon = Date.now();
-    } catch (e) { fail(e); }
-  }
-
-  // ۲) جتون‌ها — /accounts/{id}/jettons (همه در یک درخواست، پاسخ: balances)
-  if (need.jetton) {
-    try {
-      await gate();
       const jt = await tonapiGet('/accounts/' + raw + '/jettons?limit=1000');
       // فیلد پاسخ طبق داکیومنت «balances» است (نسخهٔ قبل «jettons» می‌خواند و همیشه خالی می‌افتاد)
       rec.jettons = ((jt && (jt.balances || jt.jettons)) || []).map((x) => ({
@@ -219,14 +135,8 @@ async function pollAddr(view, v, need) {
         name: x.jetton && x.jetton.name || null,
         image: x.jetton && x.jetton.image || null,
       })).filter((x) => x.balance > 0);
-      rec.atJetton = Date.now();
-    } catch (e) { fail(e); }
-  }
-
-  // ۳) NFT‌ها — /accounts/{id}/nfts (پاسخ: nft_items)
-  if (need.nft) {
+    } catch (e) { rec.jettons = rec.jettons || []; }
     try {
-      await gate();
       const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false&limit=1000');
       rec.nfts = (nf && nf.nft_items || []).map((x) => ({
         address: x.address,
@@ -234,35 +144,13 @@ async function pollAddr(view, v, need) {
         image: x.metadata && x.metadata.image || null,
         collection: x.collection && x.collection.name || null,
       }));
-      rec.atNft = Date.now();
-    } catch (e) { fail(e); }
-  }
-
-  if (failed) {
-    // خطا (429/شبکه) => این آدرس مدتی کنار می‌رود؛ تلاش هر ۵ ثانیه ممنوع (خودش 429 می‌سازد)
-    rec.fails = (rec.fails || 0) + 1;
-    rec.errUntil = Date.now() + Math.min(60000, 5000 * rec.fails);
-  } else {
-    rec.fails = 0;
-    rec.errUntil = 0;
+    } catch (e) { rec.nfts = rec.nfts || []; }
+    rec.at = Date.now();
     rec.err = null;
+  } catch (e) {
+    rec.err = String(e.message || e).slice(0, 80);
     rec.at = Date.now();
   }
-}
-
-/** اجرای موازی محدود — پیک درخواست به سرویس نمی‌زنیم */
-async function mapLimit(items, limit, fn) {
-  let i = 0;
-  const workers = [];
-  for (let w = 0; w < Math.min(limit, items.length); w++) {
-    workers.push((async () => {
-      while (i < items.length) {
-        const idx = i++;
-        await fn(items[idx]);
-      }
-    })());
-  }
-  await Promise.all(workers);
 }
 
 // آدرس‌هایی که همین چند ثانیهٔ اخیر رویشان واریز/شلیک/برداشت دیده شده —
@@ -296,65 +184,36 @@ function recentActiveAddrs() {
   return out;
 }
 
-// «تازه‌سازی دستی» از دکمهٔ پنل: تا این لحظه همه‌چیز موعددار حساب می‌شود و
-// در چند تیک بعدی (با همان دروازهٔ نرخ) خوانده می‌شود — نه یک سیلِ لحظه‌ای.
-let forceUntil = 0;
-
 async function pollTick() {
   if (polling) return;
   polling = true;
   try {
     const st = readStatus();
     if (!burstActive(st)) {
-      const now = Date.now();
-      const forced = now < forceUntil;
       const urgent = recentActiveAddrs(); // آدرس‌های فعال اخیر => تازه‌سازی فوری
-      const total = addrTotal();
-      const tonQ = [], jetQ = [], nftQ = [], urgentQ = [];
+      // فقط یک نوبت از کل آدرس‌ها را هر بار تازه می‌کنیم (سربار کم؛ مکث در انفجار)
+      const todo = [];
+      const stale = [];
       for (const view of walletsView) {
-        for (const v of Object.keys(view.versions || {})) {
+        for (const v of Object.keys(view.versions)) {
           const addr = view.versions[v];
           const rec = balances.byAddr[addr.friendly];
-          if (rec && rec.errUntil && now < rec.errUntil) continue; // در عقب‌نشینی خطا
-          const e = { view, v, friendly: addr.friendly };
-          // تلورانس نیم‌تیک: وگرنه با تیک ۵ثانیه‌ای، بازهٔ ۱۰ ثانیه در عمل ۱۵ ثانیه می‌شود
-          const due = (at, sec) => forced || !at || now - at >= sec * 1000 - TICK_MS / 2;
-          const dueTon = due(rec && rec.atTon, BAL.refreshSec);
-          const dueJet = due(rec && rec.atJetton, BAL.jettonRefreshSec);
-          const dueNft = due(rec && rec.atNft, BAL.nftRefreshSec);
-          if (dueTon) tonQ.push(e);
-          if (dueJet) jetQ.push(e);
-          if (dueNft) nftQ.push(e);
-          // آدرسِ دارای رویداد تازه: TON فوری (۴s) و توکن هم یک‌بار در دقیقه
-          if (!dueTon && urgent.has(addr.friendly) && now - (rec ? rec.atTon || 0 : 0) > 4000) urgentQ.push({ e, part: 'ton' });
-          if (!dueJet && urgent.has(addr.friendly) && now - (rec ? rec.atJetton || 0 : 0) > 60000) urgentQ.push({ e, part: 'jetton' });
+          const old = !rec || Date.now() - (rec.at || 0) > BAL.refreshSec * 1000;
+          if (old) stale.push([view, v]);
+          else if (urgent.has(addr.friendly) && Date.now() - (rec.at || 0) > 4000) todo.push([view, v]);
         }
       }
-      // اول قدیمی‌ترین‌ها (عدالت)، بعد فقط به‌اندازهٔ بودجهٔ همان بخش
-      const byAge = (a, b) => ((balances.byAddr[a.friendly] || {}).at || 0) - ((balances.byAddr[b.friendly] || {}).at || 0);
-      const pick = (q, n) => q.slice().sort(byAge).slice(0, n);
-      const jobs = new Map(); // friendly -> {view, v, need}
-      const add = (e, part) => {
-        let j = jobs.get(e.friendly);
-        if (!j) { j = { view: e.view, v: e.v, need: { ton: false, jetton: false, nft: false } }; jobs.set(e.friendly, j); }
-        j.need[part] = true;
-      };
-      for (const e of pick(tonQ, partBudget(total, BAL.refreshSec))) add(e, 'ton');
-      for (const e of pick(jetQ, partBudget(total, BAL.jettonRefreshSec))) add(e, 'jetton');
-      for (const e of pick(nftQ, partBudget(total, BAL.nftRefreshSec))) add(e, 'nft');
-      for (const u of urgentQ) add(u.e, u.part);
-      const list = [...jobs.values()];
-      if (list.length) await mapLimit(list, BAL.concurrency, (j) => pollAddr(j.view, j.v, j.need));
+      const slice = stale.slice(0, Math.max(1, Math.ceil(stale.length / BAL.slices)));
+      todo.push(...slice);
+      await Promise.all(todo.map(([view, v]) => pollAddr(view, v)));
     }
   } catch (e) { /* حلقهٔ بعدی */ }
   balances.ts = Date.now();
   polling = false;
 }
-// تیک ۵ ثانیه‌ای + بودجهٔ هر بخش از بازهٔ خودش:
-//   TON هر balanceRefreshSec | جتون هر jettonRefreshSec | NFT هر nftRefreshSec
-// ⇒ نرخ کل ثابت است (پیش‌فرض: ۱ درخواست TON در دقیقه و ۱ درخواست جتون در ۵ دقیقه
-//   برای هر آدرس) و در لحظهٔ انفجارِ برنامهٔ اصلی کاملاً مکث می‌کند.
-setInterval(() => { pollTick().catch(() => {}); }, TICK_MS).unref();
+// تیک ۵ ثانیه‌ای: نشانی‌های کهنه (>۶۰ثانیه) در هر تیک فقط ۱/۳شان تازه می‌شوند
+// و آدرس‌های دارای رویداد تازه (واریز/شلیک) فوری — میانگین: کمتر از ۱ درخواست بر ثانیه
+setInterval(() => { pollTick().catch(() => {}); }, 5000).unref();
 
 // ---------- وضعیت برداشت‌ها ----------
 function readWJobs() {
@@ -405,8 +264,7 @@ function apiPayload() {
   return {
     ts: Date.now(), status, net, events, agg,
     wallets: walletsView, balances, balancePaused: burstActive(status),
-    withdraw: readWJobs(), mode: cfg.MODE, panelVersion: '2.1',
-    balanceCfg: { ton: BAL.refreshSec, jetton: BAL.jettonRefreshSec, nft: BAL.nftRefreshSec, gapMs: BAL.minGapMs },
+    withdraw: readWJobs(), mode: cfg.MODE, panelVersion: '2.0',
   };
 }
 
@@ -493,21 +351,11 @@ const PAGE = `<!doctype html>
 <table id="feed"><tbody><tr><td class="dim">در حال خواندن لاگ…</td></tr></tbody></table>
 
 <script>
-var BALTON = ${Math.max(10, BAL.refreshSec)}; var BALJET = ${Math.max(30, BAL.jettonRefreshSec)}; var BALNFT = ${Math.max(60, BAL.nftRefreshSec)};
+var BALREF = ${Math.max(5, BAL.refreshSec)}; var BALSLICE = ${BAL.slices};
 const Q = (id) => document.getElementById(id);
 const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtTon = (n, d=4) => (n/1e9).toFixed(d);
 const fmtTok = (n, dec) => { const v = Number(n||0)/Math.pow(10, dec||0); return v.toFixed(Math.min(9, dec||0)).replace(/\\.?0+$/,''); };
-const ageStr = (ts) => { if (!ts) return 'هنوز خوانده نشده';
-  const s = Math.max(0, Math.round((Date.now()-ts)/1000));
-  return s < 90 ? (s + ' ثانیه پیش') : (Math.round(s/60) + ' دقیقه پیش'); };
-async function refreshAddr(a) {
-  try {
-    const r = await fetch('/api/refresh', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ addr: a || null }) });
-    const note = Q('rfnote'); if (note) note.textContent = r.ok ? (' ⏳ در صف بروزرسانی: ' + (a ? 'همین آدرس' : 'همهٔ آدرس‌ها')) : (' ❌ ' + r.status);
-  } catch (e) { alert('بروزرسانی ناموفق: ' + e); }
-}
-function refreshAll() { refreshAddr(null); }
 const COLOR = { deposit:'cy', withdrawn:'ok', refire:'warn', 'burst-summary':'bl', 'burst-abort':'warn',
   'ws-dead-warning':'bad', 'pool-error':'warn', 'no-withdrawal':'bad', ready:'dim',
   'withdraw-arm':'vi','withdraw-armed':'vi','withdraw-fire':'vi','withdraw-done':'ok','withdraw-cancelled':'dim','withdraw-failed':'bad','withdraw-build-error':'bad','withdraw-retry-armed':'warn' };
@@ -562,11 +410,9 @@ function wstate(s) { return { arming:'در حال ساخت BOC', armed:'مسلح
 
 function renderWallets(d) {
   const el = document.querySelector('#wallets tbody');
-  Q('balstate').innerHTML = (d.balancePaused
+  Q('balstate').innerHTML = d.balancePaused
     ? '<span class="paused">⏸ پولینگ موجودی در لحظهٔ انفجار مکث کرد — بلافاصله بعد از انفجار ادامه می‌یابد</span>'
-    : '<span class="sec">به‌روزرسانی: TON هر ' + BALTON + ' ثانیه • جتون هر ' + BALJET + ' ثانیه • NFT هر ' + BALNFT + ' ثانیه (هر آدرس یک درخواست برای هر بخش) — در لحظهٔ انفجار مکث می‌کند.</span>')
-    + ' <button class="rf" onclick="refreshAll()">🔄 بروزرسانی همه</button>'
-    + '<span class="dim sec" id="rfnote"></span>';
+    : '<span class="sec">به‌روزرسانی موجودی هر ' + BALREF + ' ثانیه در ' + BALSLICE + ' نوبت — در لحظهٔ انفجار مکث می‌کند</span>';
   WCMDS = {}; WIDX = 0;
   const bal = d.balances && d.balances.byAddr || {};
   let html = '';
@@ -576,9 +422,7 @@ function renderWallets(d) {
       const addr = w.versions[v];
       const b = bal[addr.friendly];
       const locked = (w.fire||[]).indexOf(v) < 0;
-      let cell = '<div class="jrow"><span class="mono">' + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</span>' +
-        ' <button class="rf" title="تازه‌سازی فوری همین آدرس (TON + جتون + NFT)" data-a="' + esc(addr.friendly) + '" onclick="refreshAddr(this.dataset.a)">↻</button>' +
-        (b ? ' <span class="dim sec">' + ageStr(b.atTon) + '</span>' : '') + '</div>';
+      let cell = '<div class="mono">' + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
       if (!b) cell += '<div class="dim sec">…</div>';
       else {
         cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>' + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
@@ -590,8 +434,7 @@ function renderWallets(d) {
           cell += '<div class="jrow"><span class="badge">🖼 ' + esc(n.name) + (n.collection? ' <span class="dim">('+esc(n.collection)+')</span>':'') + '</span>' +
             '<button class="wdr" onclick="doWithdraw(' + regCmd({walletId:w.id, version:v, kind:'nft', nft:n.address, name:n.name}) + ')">برداشت</button></div>';
         }
-        if (!(b.jettons||[]).length && !(b.nfts||[]).length) cell += '<div class="dim sec">جتون/NFT: ندارد (' + ageStr(b.atJetton) + ')</div>';
-        else cell += '<div class="dim sec">جتون ' + ageStr(b.atJetton) + ' • NFT ' + ageStr(b.atNft) + '</div>';
+        if (!(b.jettons||[]).length && !(b.nfts||[]).length) cell += '<div class="dim sec">جتون/NFT: ندارد</div>';
       }
       rows += '<tr><td>' + esc(w.id) + ' <span class="dim">(' + w.words + 'ک)</span></td><td class="dim">' + esc(v) + '</td><td>' + cell + '</td></tr>';
     }
@@ -670,36 +513,6 @@ const server = http.createServer((req, res) => {
         console.log(`[PANEL] فرمان برداشت ثبت شد: ${cmd.kind} ${cmd.symbol || cmd.name || ''} روی ${cmd.walletId}/${cmd.version} => ${f}`);
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true }));
-      } catch (e) {
-        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, err: String(e.message || e) }));
-      }
-    });
-    return;
-  }
-  // تازه‌سازی دستی موجودی — «addr» خالی یعنی همهٔ آدرس‌ها.
-  // فقط موعدها صفر می‌شوند؛ خودِ پولینگ با همان دروازهٔ نرخ (minGapMs) می‌خواند
-  // ⇒ دکمهٔ پنل هم سیل درخواست نمی‌سازد.
-  if (url.pathname === '/api/refresh' && req.method === 'POST') {
-    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
-    let body = '';
-    req.on('data', (c) => { body += c; if (body.length > 2000) req.destroy(); });
-    req.on('end', () => {
-      try {
-        let addr = null;
-        try { addr = JSON.parse(body || '{}').addr || null; } catch (e) { addr = null; }
-        const reset = (rec) => { rec.atTon = 0; rec.atJetton = 0; rec.atNft = 0; rec.errUntil = 0; rec.fails = 0; };
-        if (addr) {
-          const rec = balances.byAddr[addr];
-          if (rec) reset(rec);
-          forceUntil = Date.now() + 15000;
-        } else {
-          for (const k of Object.keys(balances.byAddr)) reset(balances.byAddr[k]);
-          forceUntil = Date.now() + 60000;
-        }
-        console.log(`[PANEL] بروزرسانی دستی موجودی: ${addr || 'همهٔ آدرس‌ها'}`);
-        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: true, addr, until: forceUntil }));
       } catch (e) {
         res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, err: String(e.message || e) }));

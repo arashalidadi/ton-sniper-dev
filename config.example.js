@@ -136,11 +136,7 @@ const BURST = {
 //  ALERTS: اختیاری — اعلان تلگرام (بدون کتابخانهٔ اضافه؛ مستقیم HTTPS).
 const STABILITY = {
   REFIRE: { max: 3, dustTon: 0.005, delayMs: 300 },
-  // pollFallbackPerAddrMs: فاصلهٔ پولینگ پشتیبان با «تعداد آدرس» بزرگ می‌شود
-  // (فاصلهٔ واقعی = max(pollFallbackMs، تعداد آدرس × این عدد)) — با ۶۰ آدرس و
-  // ۲۵۰ms => هر ۱۵ ثانیه یک دور کامل، نه ۲۰ درخواست در ثانیه. فقط وقتی هر دو WS
-  // مرده‌اند اجرا می‌شود و هیچ‌وقت دو دور هم‌زمان روی هم نمی‌افتند.
-  LISTEN: { pollFallbackMs: 3000, pollFallbackPerAddrMs: 250, echoGuardMs: 4000, dedupMs: 800 },
+  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   POOL: { margin: 40, activeMs: 40000 },
@@ -160,27 +156,9 @@ const STABILITY = {
 //  اجرا: npm run panel   →  http://HOST:PORT/?token=…
 //  host '0.0.0.0' یعنی از مرورگر بیرون سرور هم باز می‌شود؛ برای امنیت token الزامی است
 //  (توکن دلخواه خودتان — مثل رمز). روی 127.0.0.1 بگذارید اگر فقط SSH tunnel می‌خواهید.
-//  پولینگ موجودی، خودِ پنل است (نه برنامهٔ اصلی) و در لحظهٔ انفجار خودکار مکث می‌کند.
-//  سه بازهٔ مستقل — چون TON دائم عوض می‌شود ولی جتون/NFT تقریباً هیچ‌وقت:
-//    balanceRefreshSec: موجودی TON هر آدرس (پیش‌فرض ۶۰ ثانیه — عدد کوچک = درخواست زیاد)
-//    jettonRefreshSec : فهرست جتون‌های هر آدرس (پیش‌فرض ۳۰۰ ثانیه = ۵ دقیقه)
-//    nftRefreshSec    : فهرست NFTهای هر آدرس (پیش‌فرض ۹۰۰ ثانیه = ۱۵ دقیقه)
-//  هر بخش در هر بار فقط «یک» درخواست است (/accounts، /accounts/{id}/jettons،
-//  /accounts/{id}/nfts طبق داکیومنت TONAPI) و تعداد نوبت‌های هر تیک از همین بازه‌ها
-//  محاسبه می‌شود؛ پس نرخ کل = تعداد آدرس × (۱/TON + ۱/جتون + ۱/NFT) و ثابت می‌ماند.
-//    balanceMinGapMs : فاصلهٔ حداقلی بین دو درخواست پنل (پیش‌فرض ۲۵۰ms = حداکثر ۴/ثانیه)
-//    balanceConcurrency: چند آدرس هم‌زمان خوانده شود (پیش‌فرض ۳)
-//    balanceKeys     : شناسهٔ کلیدهای TONAPI برای پنل (خالی = همه)
-//  دکمهٔ «بروزرسانی» در پنل همان لحظه همه‌چیز را تازه می‌کند بدون اینکه از این نرخ بگذرد.
-const PANEL = {
-  host: '0.0.0.0', port: 8899, token: '«یک توکن دلخواه بگذارید»',
-  balanceRefreshSec: 60,        // TON
-  jettonRefreshSec: 300,        // جتون — قبلاً با همان بازهٔ TON خوانده می‌شد (منبع درخواست زیاد)
-  nftRefreshSec: 900,           // NFT
-  balanceMinGapMs: 250,
-  balanceConcurrency: 3,
-  balanceKeys: [],
-};
+//  balanceRefreshSec/balanceSlices/balanceKeys = پولینگ موجودی جتون/NFT خود پنل است
+//  (نه برنامهٔ اصلی) و در لحظهٔ انفجارِ برنامهٔ اصلی خودکار مکث می‌کند.
+const PANEL = { host: '0.0.0.0', port: 8899, token: '«یک توکن دلخواه بگذارید»', balanceRefreshSec: 15, balanceSlices: 3, balanceKeys: [] };
 
 // ─────────── ۱۱ب) برداشت دستی توکن (جتون) و NFT از پنل ───────────
 //  هیچ‌وقت خودکار نیست: فقط وقتی در پنل روی «برداشت» یک توکن/NFT می‌زنید، مأموریت

@@ -427,11 +427,10 @@ class WithdrawManager {
       console.log(`[WDR] ${bocs.length} BOC برداشت آماده شد برای ${job.walletId}/${job.version} (${job.kind === 'jetton' ? job.symbol : job.name}) — مسلح، منتظر واریز`);
       this._persist();
       // شلیک فوری اگر همین حالا گاز (TON) روی ولت هست
-      // نکته: همان accInfo بالا دوباره استفاده می‌شود — درخواست تکراری ممنوع
-      // (ctx.addressRaw همان job.ownerRaw است؛ هر بازسازی ۴۰ثانیه‌ای قبلاً یک درخواست اضافه می‌زد).
       if (this.cfgW.fireImmediatelyIfGas && !this._firing.has(job.id)) {
-        if (walletTon > Math.round(this.cfgW.minGasTon * TON)) {
-          console.log(`[WDR] گاز موجود است (${(walletTon / TON).toFixed(4)} TON) — شلیک فوری مأموریت ${job.id}`);
+        const acc = await this.rpc.accInfo(job.ownerRaw);
+        if ((acc.balance || 0) > Math.round(this.cfgW.minGasTon * TON)) {
+          console.log(`[WDR] گاز موجود است (${(acc.balance / TON).toFixed(4)} TON) — شلیک فوری مأموریت ${job.id}`);
           this._fireJob(job, 'arm-gas').catch(() => {});
         }
       }

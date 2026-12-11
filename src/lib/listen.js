@@ -25,11 +25,6 @@ class Listeners {
     this.tcKeys = opts.tcKeys;
     this.rpc = opts.rpc;               // RpcPool برای پولینگ پشتیبان
     this.pollFallbackMs = opts.pollFallbackMs;
-    // فاصلهٔ پولینگ پشتیبان متناسب با «تعداد آدرس»: هر آدرس یک accInfo می‌گیرد،
-    // پس با N آدرس و فاصلهٔ ۳ ثانیه، بار واقعی N/3 درخواست بر ثانیه بود (سیل).
-    // حالا فاصله = max(pollFallbackMs, N × pollFallbackPerAddrMs).
-    this.pollFallbackPerAddrMs = opts.pollFallbackPerAddrMs || 0;
-    this._polling = false;
     this.echoGuardMs = opts.echoGuardMs;
     this.dedupMs = opts.dedupMs;
     this.isFired = opts.isFired;
@@ -53,13 +48,7 @@ class Listeners {
   start() {
     if (this.endpoints.tonapiWS) this._connectTa(0);
     if (this.endpoints.toncenterWS) this._connectTc(0);
-    const nAddr = this.addrMap.size;
-    const eff = Math.max(this.pollFallbackMs || 3000, Math.ceil(nAddr * this.pollFallbackPerAddrMs));
-    this.pollIntervalMs = eff;
-    if (eff > (this.pollFallbackMs || 0)) {
-      console.log(`[POLL] پولینگ پشتیبان: ${nAddr} آدرس × ${this.pollFallbackPerAddrMs}ms => هر ${eff}ms یک دور کامل (نه هر ${this.pollFallbackMs}ms)`);
-    }
-    this.pollTimer = setInterval(() => this._pollTick(), eff);
+    this.pollTimer = setInterval(() => this._pollTick(), this.pollFallbackMs);
     this.pollTimer.unref();
   }
 
@@ -228,32 +217,23 @@ class Listeners {
   // تصاعدی تا ۶۰ ثانیه روی خطا — پولینگ پشتیبان هرگز خودش تبدیل به سیل نمی‌شود.
   async _pollTick() {
     if (this.stopped || this.wsAlive > 0) return;
-    // قفلِ تک‌دوره: setInterval منتظر تابع async نمی‌ماند؛ اگر یک دور طول بکشد
-    // (مثلاً ۶۰ آدرس × ~۲۰۰ms = ۱۲ ثانیه) دورِ بعدی هم‌زمان شروع می‌شد و روی هم
-    // می‌افتاد => چند برابر درخواست. با این قفل هیچ‌وقت دو دور هم‌زمان نیست.
-    if (this._polling) return;
     const now = Date.now();
     if (now < (this._nextPollAt || 0)) return; // در حال عقب‌نشینی — صبر
-    this._polling = true;
-    try {
-      let fails = 0;
-      for (const a of this.addrMap.values()) {
-        if (this.stopped) return;
-        try {
-          const info = await this.rpc.accInfo(a.raw, 1); // یک تلاش با کلید نوبتی — نه همهٔ کلیدها
-          const bal = info.balance;
-          if (!this.lastBalances.has(a.raw)) { this.lastBalances.set(a.raw, bal); continue; }
-          const prev = this.lastBalances.get(a.raw);
-          this.lastBalances.set(a.raw, bal);
-          if (bal - prev > 0.001e9) this._deposit(a, 'poll-fallback', { delta: bal - prev });
-        } catch (e) { fails++; }
-      }
-      // شکست پیاپی (429/شبکه) => عقب‌نشینی تصاعدی؛ موفقیت => ریتم عادی
-      this._backoff = fails ? Math.min(60000, Math.max(6000, (this._backoff || 6000) * 2)) : 0;
-      this._nextPollAt = Date.now() + this._backoff;
-    } finally {
-      this._polling = false;
+    let fails = 0;
+    for (const a of this.addrMap.values()) {
+      if (this.stopped) return;
+      try {
+        const info = await this.rpc.accInfo(a.raw, 1); // یک تلاش با کلید نوبتی — نه همهٔ کلیدها
+        const bal = info.balance;
+        if (!this.lastBalances.has(a.raw)) { this.lastBalances.set(a.raw, bal); continue; }
+        const prev = this.lastBalances.get(a.raw);
+        this.lastBalances.set(a.raw, bal);
+        if (bal - prev > 0.001e9) this._deposit(a, 'poll-fallback', { delta: bal - prev });
+      } catch (e) { fails++; }
     }
+    // شکست پیاپی (429/شبکه) => عقب‌نشینی تصاعدی؛ موفقیت => ریتم عادی pollFallbackMs
+    this._backoff = fails ? Math.min(60000, Math.max(6000, (this._backoff || 6000) * 2)) : 0;
+    this._nextPollAt = Date.now() + this._backoff;
   }
 
   // ================= مشترک =================
