@@ -43,6 +43,23 @@ class Listeners {
     this.taBackoff = 2000;
     this.tcBackoff = 2000;
     this.tcMaxAddrs = Number(opts.tcMaxAddrs) || 100;   // سقف آدرس در هر subscribe (provider: ۱۰۰)
+    //  ضبط نمونهٔ خام استریم (فقط با SNIPER_CAPTURE=1): برای اینکه «شکل دقیق payload»
+    //  تأیید شود و بتوان seqno را بدون هیچ درخواستی از رویدادها نگه داشت.
+    //  پیش‌فرض خاموش؛ حداکثر ۳۰۰ پیام × ۲۰KB در logs/ws-sample.jsonl.
+    this.capture = String(process.env.SNIPER_CAPTURE || '') === '1';
+    this._capN = 0;
+    this._capStream = null;
+    if (this.capture) {
+      try {
+        const fs = require('fs');
+        const path = require('path');
+        const dir = path.join(__dirname, '..', '..', 'logs');
+        fs.mkdirSync(dir, { recursive: true });
+        this._capStream = fs.createWriteStream(path.join(dir, 'ws-sample.jsonl'), { flags: 'a' });
+        this._capStream.on('error', () => { this._capStream = null; });
+        console.log('[CAPTURE] نمونهٔ خام استریم در logs/ws-sample.jsonl ذخیره می‌شود (حداکثر ۳۰۰ پیام)');
+      } catch (e) { this._capStream = null; }
+    }
     this._tcSockets = [];
     this._tcChunkCount = 0;
     this._tcRestarting = false;
@@ -58,10 +75,20 @@ class Listeners {
 
   stop() {
     this.stopped = true;
+    try { if (this._capStream) this._capStream.end(); } catch (e) {}
     if (this.pollTimer) clearInterval(this.pollTimer);
     try { if (this._taWs) this._taWs.close(); } catch (e) {}
     for (const ws of this._tcSockets || []) { try { ws.close(); } catch (e) {} }
     try { if (this._tcWs) this._tcWs.close(); } catch (e) {}
+  }
+
+  /** ذخیرهٔ خام یک پیام استریم (فقط وقتی SNIPER_CAPTURE=1) */
+  _capture(ep, data) {
+    if (!this._capStream || this._capN >= 300) return;
+    this._capN++;
+    try {
+      this._capStream.write(JSON.stringify({ ep, ts: Date.now(), n: this._capN, raw: String(data).slice(0, 20000) }) + '\n');
+    } catch (e) { /* بی‌اثر */ }
   }
 
   // ================= کانال ۱: ممپول TONAPI =================
@@ -87,6 +114,7 @@ class Listeners {
     ws.on('message', (data) => {
       this.msgCount++;
       this.lastMsgAt = Date.now();
+      this._capture('tonapi', data);
       let msg = null;
       try { msg = JSON.parse(data.toString()); } catch (e) { return; }
       if (!msg || msg.error) {
@@ -212,6 +240,7 @@ class Listeners {
     ws.on('message', (data) => {
       this.msgCount++;
       this.lastMsgAt = Date.now();
+      this._capture('toncenter', data);
       let msg = null;
       try { msg = JSON.parse(data.toString()); } catch (e) { return; }
       if (!msg) return;
