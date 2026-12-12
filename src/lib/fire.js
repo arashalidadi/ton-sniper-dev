@@ -74,6 +74,11 @@ class Burster {
     this.active.set(key, state);
     this.lastBurstAt.set(key, t0);
     this.logj.write({ type: 'burst-start', net: this.net, walletId, version, key, started: t0, planned: state.plannedApprox, meta, ts: t0 });
+    //  هم‌زمان با شلیکِ اولین BOCهای آماده، seqno را تازه می‌کنیم: اگر بین ساخت استخر
+    //  و این لحظه یک پیام از همین ولت پذیرفته شده باشد (رقیب/کد قدیمی/واریز قبلی)،
+    //  استخر با seqno تازه در ~۱۵۰ms بازسازی می‌شود و بقیهٔ پنجرهٔ انفجار تلف نمی‌شود.
+    const pool0 = this.getPool(walletId, version);
+    if (pool0 && typeof pool0.refreshIfChanged === 'function') pool0.refreshIfChanged('burst-start');
     console.log(`[FIRE] ${key} شلیک! سهم: TA=${state.plannedApprox.TA} TC=${state.plannedApprox.TC} طی ${this.burstMs}ms (${meta && meta.source})`);
     return true;
   }
@@ -129,12 +134,12 @@ class Burster {
         const kind = (r.status >= 200 && r.status < 300) ? 'ok'
           : (r.status === 429 || r.status === 403) ? 'rl'
           : (r.status === 406 || r.status === 500) ? 'state' : 'err';
-        if (kind === 'ok') st.ok++;
-        else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT); return; }
-        else if (kind === 'state') st.state++;
+        if (kind === 'ok') { st.ok++; this._requestSeqnoRefresh(state, 'ok'); }
+        else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT, t0); return; }
+        else if (kind === 'state') { st.state++; this._requestSeqnoRefresh(state, 'state'); }
         else st.err++;
         this._stat(ep, kind);
-        this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT);
+        this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT, t0);
         this._maybeAbort(state);
       })
       .catch((er) => {
@@ -142,15 +147,26 @@ class Burster {
         if (status === 429 || status === 403) this.governor.bench(ep, token.keyId);
         st.err++;
         this._stat(ep, 'err');
-        this._logFire(state, ep, token.keyId, item, status, 'err', Date.now() - t0, plannedT, String(er.message || er).slice(0, 120));
+        this._logFire(state, ep, token.keyId, item, status, 'err', Date.now() - t0, plannedT, t0, String(er.message || er).slice(0, 120));
         this._maybeAbort(state);
       });
   }
 
-  _logFire(state, ep, keyId, item, status, kind, ms, plannedT, err) {
+  /** اگر seqno کهنه باشد، شبکه «state» می‌دهد؛ فوراً seqno تازه می‌خوانیم و استخر را
+   *  بازسازی می‌کنیم (حداکثر هر ۳۰۰ms، تا خودش سیل درخواست نشود). */
+  _requestSeqnoRefresh(state, why) {
+    const now = Date.now();
+    if (state._lastRefreshAt && now - state._lastRefreshAt < 300) return;
+    state._lastRefreshAt = now;
+    const pool = this.getPool(state.walletId, state.version);
+    if (pool && typeof pool.refreshIfChanged === 'function') pool.refreshIfChanged('fire-' + why);
+  }
+
+  _logFire(state, ep, keyId, item, status, kind, ms, plannedT, sendT, err) {
     this.logj.write({
       type: 'fire', net: this.net, walletId: state.walletId, version: state.version, ep, key: keyId,
-      hash: item.hash, comment: item.comment, dest: item.dest, status, kind, ms, seqno: item.seqno, plannedT, sentT: Date.now(), ts: Date.now(),
+      hash: item.hash, comment: item.comment, dest: item.dest, status, kind, ms, seqno: item.seqno, plannedT,
+      sendT: sendT || null, sentT: Date.now(), ts: Date.now(),
       ...(err ? { err } : {}),
     });
   }

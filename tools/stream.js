@@ -154,7 +154,7 @@ const S = {
 };
 
 async function builderOnce() {
-  return createBuilder({ mnemonic: wallet.mnemonic, version: VERSION, net: NET });
+  return createBuilder({ mnemonic: wallet.mnemonic, version: VERSION, net: NET, sendMode: cfg.BURST && cfg.BURST.sendMode });
 }
 
 async function readSeqno(b) {

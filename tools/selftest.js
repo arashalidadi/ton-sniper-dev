@@ -107,7 +107,7 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     // برای این تست یک ولت موقت ۲۴ کلمه‌ای نو می‌سازیم (بدون موجودی؛ پیام stateInit/seqno=0)
     const { generateMnemonic } = require('tonweb-mnemonic');
     const mn = (await generateMnemonic(24)).join(' ');
-    const b4 = await createBuilder({ mnemonic: mn, version: 'v4R2', net: cfg.NETWORK });
+    const b4 = await createBuilder({ mnemonic: mn, version: 'v4R2', net: cfg.NETWORK, sendMode: cfg.BURST && cfg.BURST.sendMode });
     const item = await b4.build({ destRaw: cfg.DEST.single, comment: 'selftest' }, 0);
     const axios = require('axios');
     const tcKey = cfg.TONCENTER_KEYS.find((k) => k.net === 'both' || k.net === cfg.NETWORK);

@@ -142,6 +142,32 @@ class BocPool {
     return item;
   }
 
+  /**
+   * بازخوانی فوری seqno و — اگر عوض شده — بازسازی استخر با seqno تازه.
+   * چرا: در انفجار، ۳۰۰ پیام با یک seqno می‌روند؛ اگر رقیب (یا کد قدیمی خودمان)
+   * یک پیام را قبل از ما پذیرفته باشد، seqno جلو می‌رود و بقیهٔ پیام‌های ما «state»
+   * می‌خورند. قبلاً تا ۵۵ ثانیه یا تا abort شدن ۳۰ پیام هیچ بازسازی‌ای نبود ⇒
+   * کل پنجرهٔ مسابقه با BOCهای مرده تلف می‌شد. حالا اولین «state» یعنی:
+   * خواندن فوری seqno + (اگر عوض شده) بازسازی سریع (۰٫۳۵ms/BOC ⇒ ۳۴۰ BOC ≈ ۱۲۰ms).
+   */
+  async refreshIfChanged(reason) {
+    if (this._refreshing) return false;
+    this._refreshing = true;
+    try {
+      const prev = this.seqnoKnown ? this.seqnoCache : null;
+      this.lastSeqnoAt = 0;              // cache ۱ ثانیه‌ای را دور بزن
+      const s = await this._readSeqno();
+      if (prev === null || s !== prev) {
+        if (this.logj) this.logj.write({ type: 'seqno-refresh', tag: this.tag, from: prev, to: s, reason, ts: Date.now() });
+        this.rebuild(reason);
+        this._refreshing = false;
+        return true;
+      }
+    } catch (e) { /* پمپ خودش عقب‌نشینی دارد */ }
+    this._refreshing = false;
+    return false;
+  }
+
   /** بازسازی کامل — بعد از پایان انفجار یا تغییر وضعیت اکانت */
   rebuild(reason) {
     this.lastRebuild = Date.now();

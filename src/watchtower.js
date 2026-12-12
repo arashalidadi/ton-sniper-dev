@@ -140,7 +140,11 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     for (const version of w.fire) {
       if (!w.listen.includes(version)) continue;
       const key = `${w.id}|${version}`;
-      const builder = await createBuilder({ mnemonic: w.mnemonic, version, net: NET, nativeSign: S.POOL.nativeSign !== false });
+      const builder = await createBuilder({
+        mnemonic: w.mnemonic, version, net: NET,
+        nativeSign: S.POOL.nativeSign !== false,
+        sendMode: cfg.BURST.sendMode,
+      });
       const pool = new BocPool({
         tag: key,
         target: poolTarget,

@@ -120,9 +120,13 @@ async function deriveAddresses({ mnemonic, net }) {
  * سازندهٔ BOC برای یک (ولت × نسخه). هر فراخوانی build یک BOC یکتا می‌سازد:
  * (مقصد × کامنت × فاصلهٔ نامرئی) از منبع سراسری می‌آید و با seqno ترکیب می‌شود.
  */
-async function createBuilder({ mnemonic, version, net, nativeSign }) {
+async function createBuilder({ mnemonic, version, net, nativeSign, sendMode }) {
   const key = await keyPairOf(mnemonic);
   if (nativeSign !== false) installNativeSign(key.secretKey);
+  // ۱۶۲ = ۱۲۸ (کل موجودی) + ۳۲ (نابودی حساب صفر) + ۲ (نادیده‌گرفتن خطای فاز اکشن).
+  // بیت ۲ همان چیزی است که کدهای قدیمیِ کاربر داشتند و باعث می‌شود تراکنش حتی وقتی
+  // مقصد پیام را برنمی‌گرداند/خطا می‌دهد، موفق باشد. اگر تنظیم نشده باشد، ۱۶۰ می‌ماند.
+  const SEND_MODE = Number.isFinite(sendMode) ? sendMode : 128 + 32;
 
   if (TONWEB_VERSIONS.includes(version)) {
     const rpc = net === 'testnet'
@@ -138,7 +142,7 @@ async function createBuilder({ mnemonic, version, net, nativeSign }) {
         amount: toNano('0.01'), // با sendMode=160 بی‌اثر است؛ کل موجودی می‌رود
         seqno,
         payload: comment,
-        sendMode: 128 + 32,
+        sendMode: SEND_MODE,
         expireAt: Math.floor(Date.now() / 1e3) + BOC_VALID_SEC, // اعتبار طولانی — استخر پر می‌ماند
       });
       const query = await q.getQuery();
@@ -164,15 +168,15 @@ async function createBuilder({ mnemonic, version, net, nativeSign }) {
         seqno,
         timeout: Math.floor(Date.now() / 1e3) + BOC_VALID_SEC, // اعتبار ۶۰۰ ثانیه مثل v3/v4
         secretKey: key.secretKey,
-        sendMode: 128 + 32,
+        sendMode: SEND_MODE,
         messages: [internal({ to: Address.parseRaw(destRaw), value: toNano('0.01'), bounce: false, body: comment })],
       });
       // پیام external با stateInit وقتی اکانت هنوز دیپلوی نشده (seqno=0)
       const ext = external({ to: wallet.address, init: seqno === 0 ? wallet.init : null, body });
       const cell = beginCell().store(storeMessage(ext)).endCell();
       return {
-        boc: cell.toBoc().toString('base64'),
-        hash: cell.hash().toString('hex'),
+        boc: Buffer.from(cell.toBoc()).toString('base64'),
+        hash: Buffer.from(cell.hash()).toString('hex'),
         comment,
         dest: destRaw,
         seqno,

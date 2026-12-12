@@ -622,8 +622,12 @@ function diagPayload() {
   const lat = [];
   for (const d of deposits.slice(-25)) {
     const f = fires.find((x) => x.walletId === d.walletId && x.version === d.version && x.ts >= d.ts);
-    if (f) lat.push({ key: d.walletId + '|' + d.version, source: f.source || d.source, detect: d.ts,
-      firstFire: f.sentT || f.ts, ms: (f.sentT || f.ts) - d.ts, plannedT: f.plannedT || null });
+    if (f) {
+      const send = f.sendT || f.sentT || f.ts;      // sendT = لحظهٔ واقعیِ ارسال (نه پاسخ)
+      lat.push({ key: d.walletId + '|' + d.version, source: f.source || d.source, detect: d.ts,
+        firstSend: send, firstReply: f.sentT || null,
+        ms: send - d.ts, replyMs: f.sentT ? f.sentT - send : null, plannedT: f.plannedT || null });
+    }
   }
   return {
     now: Date.now(), net: cfg.NETWORK, mode: cfg.MODE, commit: require('../src/lib/version').GIT_SHA, file,

@@ -39,6 +39,44 @@
   ⚠ تشخیص seqno=0 فقط با چک `exit_code` — پایین را ببینید (درسِ باگ ۲۰۲۶-۱۲-۰۵).
 - **sendMode 128+32**: کل موجودی می‌رود و اکانت نابود می‌شود (مدل ولت همیشه‌خالی).
 
+## اجرا در پروداکشن روی سرور (گرفتن همین برنچ + مین‌نت)
+
+```bash
+# ۰) در همان مسیری که نسخهٔ پروداکشن هست (config.js با سیدها همان‌جا می‌ماند)
+cd /path/to/ton-sniper-dev
+
+# ۱) گرفتن دقیقاً همین برنچ (بدون merge، بدون تغییر main)
+git fetch origin arena/89d8054c-ton-sniper-dev
+git checkout arena/89d8054c-ton-sniper-dev
+git reset --hard origin/arena/89d8054c-ton-sniper-dev
+
+# ۲) وابستگی‌ها (نسخه‌های پین‌شده)
+npm ci --omit=dev
+
+# ۳) توقف نمونهٔ قبلیِ همین پوشه، بعد خودآزمای واقعی
+./stop.sh
+npm run selftest          # باید «همهٔ تست‌ها سبز» بدهد
+
+# ۴) اجرا در پروداکشن/مین‌نت (MODE از config = production)
+./start.sh                # watchtower + پنل، با PID و لاگ در logs/
+#   فقط یک ولت (مثلاً تستِ W38):  SNIPER_WALLETS=W38 ./start.sh
+#   مقصد خزانه (تست):            SNIPER_DEST_MODE=single ./start.sh
+#   مقصد چرخشی (پروداکشن):        SNIPER_DEST_MODE=pool   ./start.sh
+
+# ۵) پایش
+tail -f logs/stdout.log
+node tools/status.js
+```
+
+بعد از استارت باید این‌ها را ببینی:
+
+```
+کد: <sha>                      ← همین شناسهٔ commit
+✓ امضای بومی ed25519 فعال
+[WS] toncenter: 111 آدرس در 2 اتصال (≤100 آدرس/اتصال)
+[mainnet] ws=3 pools=111/111 … ← ظرف چند ثانیه
+```
+
 ## اجرای سریع
 
 ```bash

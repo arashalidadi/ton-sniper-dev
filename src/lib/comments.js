@@ -36,14 +36,53 @@ class CommentSource {
       Array.from({ length: needC - expanded.length }, (_, i) => `payment ${i + 1}`),
     );
     this.salt = salt;
+    // ---- حالت عددیِ تصادفی (شبیه کدهای قدیمی — هر BOC یک عدد تازه) ----
+    this.style = (cfg && cfg.style) || 'words';
+    this.digits = Math.max(4, Math.min(12, (cfg && cfg.digits) || 8));
+    this.prefix = (cfg && typeof cfg.prefix === 'string') ? cfg.prefix : '';
+    this._seen = new Set();          // یکتایی در پنجرهٔ اخیر (بدون رشد نامحدود)
+    this._seenMax = Math.max(512, (poolTarget || 340) * 4);
+    this._seenQueue = [];
+    this._rndState = (Math.random() * 2 ** 32) >>> 0;   // xorshift — ارزان‌تر از Math.random در حلقه
     this.counter = Math.floor(Math.random() * 1e6); // شروع تصادفی — الگوی ثابت بین ری‌استارت‌ها دیده نمی‌شود
     this.enabled = !cfg || cfg.enabled !== false;
     this.cycleLen = this.dests.length * this.phrases.length * this.salt;
   }
 
+  /** عدد تصادفیِ یکتا در پنجرهٔ اخیر (xorshift32 → عدد n رقمی) */
+  _numeric() {
+    const min = 10 ** (this.digits - 1);
+    const span = 9 * min;
+    for (let tries = 0; tries < 8; tries++) {
+      let x = this._rndState;
+      x ^= x << 13; x >>>= 0;
+      x ^= x >>> 17;
+      x ^= x << 5;  x >>>= 0;
+      this._rndState = x;
+      const n = min + (x % span);
+      const c = this.prefix + String(n);
+      if (this._seen.has(c)) continue;
+      this._seen.add(c);
+      this._seenQueue.push(c);
+      if (this._seenQueue.length > this._seenMax) {
+        const old = this._seenQueue.shift();
+        this._seen.delete(old);
+      }
+      return c;
+    }
+    // در صورت برخورد پیاپی (تقریباً محال): پسوند ضدتصادم
+    const c = this.prefix + String(min + (this.counter++ % span));
+    this._seen.add(c); this._seenQueue.push(c);
+    return c;
+  }
+
   /** آیتم بعدی: {destRaw, comment} — O(1) */
   next() {
     const i = this.counter++;
+    if (this.enabled && this.style === 'numeric') {
+      const destRaw = this.dests[i % this.dests.length];
+      return { destRaw, comment: this._numeric() };
+    }
     const destRaw = this.dests[i % this.dests.length];
     if (!this.enabled) return { destRaw, comment: '' };
     const commentBase = this.phrases[Math.floor(i / this.dests.length) % this.phrases.length];
@@ -56,6 +95,9 @@ class CommentSource {
 
   /** اطلاعات برای بنر استارتاپ */
   describe() {
+    if (this.style === 'numeric') {
+      return `کامنت‌ها: عددیِ تصادفی ${this.digits} رقمی (یکتا در پنجرهٔ ${this._seenMax}) × ${this.dests.length} مقصد = BOC یکتا`;
+    }
     return `کامنت‌ها: ${this.phrases.length} عبارت × ${this.dests.length} مقصد × ${this.salt} نمک = چرخهٔ ${this.cycleLen.toLocaleString('en')} BOC یکتا`;
   }
 }

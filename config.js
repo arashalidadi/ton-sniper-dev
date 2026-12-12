@@ -72,6 +72,8 @@ const WALLETS_24 = [
   { id: 'W35', mnemonic: 'hidden violin roast strong alien donor victory net gain album jaguar aunt pride female help term fragile sight setup dilemma breeze figure perfect business', listen: WATCHED, fire: WATCHED },
   { id: 'W36', mnemonic: 'pave modify pair later burst trash silly company antique grunt gesture addict wash elbow stage gas crane cliff priority comic analyst twice amount aisle', listen: WATCHED, fire: WATCHED },
   { id: 'W37', mnemonic: 'peace mixture fringe gold father festival drink enforce follow fit reunion potato silent push magnet dash multiply oven limb height laugh diamond love awful', listen: WATCHED, fire: WATCHED },
+  //  W38 — ولت تستِ برداشت (اول روی همین تست می‌کنیم: آیا برداشت درست انجام می‌شود؟)
+  { id: 'W38', mnemonic: 'mirror elephant ill index slot gallery arrive visit abstract stone future panther intact vanish spider waste august upset camera talent address kiss pull always', listen: WATCHED, fire: WATCHED },
 ];
 
 // ─────────── ۳ب) ولت‌های ۱۲ کلمه‌ای تحت نظارت ───────────
@@ -81,15 +83,18 @@ const WALLETS_12 = [
 // ─────────── ۴) خزانهٔ تست (فقط ابزار تست؛ در پروداکشن بی‌استفاده) ───────────
 const TREASURY = {
   id: 'TREASURY',
-  mnemonic: 'truly round bitter alone draft unit clown below orphan exhaust embody glove trophy shrimp manage response accident enrich bitter soon screen text quantum liberty',
-  raw: '0:4c18d9e4ed50e64c903de521bd4b795a9a3d073463396376b665af6ce2958562', // UQBj9RQ2... / 0QBj9RQ2...
+  //  خزانهٔ فعال (خواستهٔ کاربر): «jacket water today sword …» — آدرس v4R2
+  mnemonic: 'jacket water today sword regret cereal figure banana hard hybrid bright carpet salon essay sketch amused able bottom reveal arena dawn latin cluster thrive',
+  raw: '0:63f514364251105955e6977d3d4fd8ca7f48052a6fd49f1bd65dc51488440554', // UQBj9RQ2QlEQWVXml309T9jKf0gFKm_UnxvWXcUUiEQFVIHX (v4R2)
 };
 
 // ─────────── ۵) مقصد همهٔ برداشت‌ها ───────────
 //  'single' → همهٔ برداشت‌ها به یک آدرس (تست — پول به خزانه برمی‌گردد)
 //  'pool'   → چرخشی بین آدرس‌های pool (پروداکشن — ظاهر طبیعی برداشت‌ها)
 const DEST = {
-  mode: process.env.SNIPER_DEST_MODE || 'pool',
+  //  برای تستِ برداشت روی W38: 'single' ⇒ همهٔ برداشت‌ها به خزانه می‌روند.
+  //  بعد از تست، `SNIPER_DEST_MODE=pool` یا همین‌جا 'pool' کن.
+  mode: process.env.SNIPER_DEST_MODE || 'single',
   single: TREASURY.raw,
   pool: [
     // >>> DEST_POOL_ADDRESSES <<<  (ابزار gen-wallets آدرس‌ها را اینجا می‌گذارد)
@@ -160,6 +165,12 @@ const DEST = {
 //  ترکیب (مقصد × کامنت × فاصلهٔ نامرئی) در هر انفجار یکتاست → BOC یکتا.
 const COMMENTS = {
   enabled: true,
+  //  style: 'numeric' ⇒ هر BOC یک عدد تصادفی (۶–۹ رقم) مثل کدهای قدیمیِ خودت؛
+  //         'words'   ⇒ عبارت انسانی («coffee 3»).
+  //  numeric هم یکتاست (Set چرخشی) و هم کوچک‌تر ⇒ BOC کوتاه‌تر و ارسال سریع‌تر.
+  style: 'numeric',
+  digits: 8,
+  prefix: '',        // مثلاً 'tx-' اگر خواستی
   phrases: [
     'coffee', 'lunch', 'rent', 'taxi', 'ticket', 'invoice', 'gift', 'loan', 'books',
     'gas', 'tip', 'fee', 'cash', 'dinner', 'movie', 'gym', 'phone', 'internet',
@@ -241,6 +252,10 @@ const BURST = {
   TA_RPS: 70,
   TC_RPS: 30,
   MS: 3000,
+  //  ۱۶۲ = ۱۲۸ (کل موجودی) + ۳۲ (نابودیِ حساب صفرشده) + ۲ (نادیده‌گرفتن خطای فاز اکشن).
+  //  بیت ۲ از کدهای قدیمیِ خودت گرفته شد: تراکنش حتی اگر مقصد پیام را نپذیرد موفق است،
+  //  پس برداشت در هیچ حالتی «برنمی‌گردد». برای برگشتن به رفتار قبلی: 160.
+  sendMode: 162,
   abortAllState: { enabled: true, afterN: 30 },
 };
 
