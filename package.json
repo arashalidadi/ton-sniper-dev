@@ -13,6 +13,7 @@
     "fund": "node tools/fund-wallets.js",
     "selftest": "node tools/selftest.js",
     "stream": "node tools/stream.js",
+    "bench": "node tools/bench-burst.js",
     "recfg": "node tools/reconfig.js",
     "proof-dest": "node tools/proof-dest.js"
   },

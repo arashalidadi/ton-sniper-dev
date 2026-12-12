@@ -181,6 +181,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     burstMs: cfg.BURST.MS,
     echoGuardMs: S.LISTEN.echoGuardMs,
     abortAllState: cfg.BURST.abortAllState,
+    maxSockets: cfg.BURST.maxSockets,
+    frontloadFrac: cfg.BURST.frontloadFrac,
+    spreadMs: cfg.BURST.spreadMs,
     logj,
     getPool: (walletId, version) => pools.get(`${walletId}|${version}`),
   });
@@ -326,14 +329,16 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (s) console.log(`[STAT][${NET}] sent=${s.sent} ok=${s.ok} 429=${s.rl} state=${s.state} err=${s.err} TA=${s.TA} TC=${s.TC}`);
   }, 1000).unref();
 
-  // ---------- ۹) پیش‌گرم سوکت‌ها ----------
+  // ---------- ۹) پیش‌گرم سوکت‌های شلیک ----------
+  //  مهم: پیش‌گرم باید با «همان agent ای» باشد که شلیک می‌کند؛ قبلاً با axios پیش‌فرض
+  //  انجام می‌شد و عملاً هیچ سوکتی برای مسیر آتش گرم نمی‌کرد (اندازه‌گیری: اولین پیام
+  //  تا ~۱۰۰ms عقب می‌افتاد، چون ۱۰۰ handshake هم‌زمان حلقهٔ رویداد را می‌بست).
   try {
-    await Promise.all([
-      axios.get(`${cfg.endpoints.tonapiRest}/blockchain/accounts/${cfg.DEST.single.replace(':', '%3A')}`, { timeout: 6000 }).catch(() => {}),
-      axios.post(cfg.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'getMasterchainInfo', params: [] }, { headers: { 'content-type': 'application/json' }, timeout: 6000 }).catch(() => {}),
-    ]);
-    console.log('[WARM] سوکت‌های keep-alive آماده شدند');
+    const opened = await burster.warmup(Math.min(16, burster.maxSockets));
+    console.log(`[WARM] ${opened} سوکت keep-alive برای شلیک آماده شد (سقف ${burster.maxSockets})`);
   } catch (e) { /* پیش‌گرم اختیاری */ }
+  //  هر ۲۰ ثانیه گرم نگه دار (provider اتصال بی‌استفاده را می‌بندد)
+  setInterval(() => { burster.warmup(4).catch(() => {}); }, 20000).unref();
 
   console.log(`[READY] ${NET} — گوش دادن روی ${listenCount} آدرس در ${cfg.WALLETS.length} ولت — منتظر واریز... (استخرها تا ${poolTarget} در حال پر شدن)`);
   logj.write({ type: 'ready', net: NET, mode: MODE, addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });

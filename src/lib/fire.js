@@ -15,6 +15,7 @@
  * مسیر داغ فقط: pop استخر → take توکن → axios fire-and-forget. هیچ انتظاری نیست.
  */
 const axios = require('axios');
+const http = require('http');
 const https = require('https');
 
 class Burster {
@@ -25,19 +26,78 @@ class Burster {
     this.burstMs = opts.burstMs;
     this.echoGuardMs = opts.echoGuardMs;
     this.abortAllState = opts.abortAllState || { enabled: false, afterN: 30 };
+    //  فرانت‌لود: به‌جای پخش سهم هر ثانیه روی ۱۰۰۰ms (که اولین ۱۰۰ پیام را به ~۱٫۴ ثانیه
+    //  می‌کشید)، بخشی از سهمِ همان ثانیه بی‌درنگ و بقیه در یک پنجرهٔ کوتاه ارسال می‌شود.
+    //  فرماندار همچنان سقف «در ثانیه» ی کلیدها را رعایت می‌کند ⇒ ۴۲۹ نمی‌شود؛ فقط
+    //  توزیع زمانی عوض می‌شود. frac=1 ⇒ همه در همان چند میلی‌ثانیه.
+    this.frontloadFrac = opts.frontloadFrac === undefined ? 0.5 : Math.max(0, Math.min(1, Number(opts.frontloadFrac)));
+    this.spreadMs = Math.max(0, Number(opts.spreadMs === undefined ? 120 : opts.spreadMs));
     this.getPool = opts.getPool;            // (walletId, version) => BocPool
     this.logj = opts.logj;
     this.onBurstEnd = opts.onBurstEnd || (() => {});
-    this.agents = {
-      TA: new https.Agent({ keepAlive: true, maxSockets: 512, maxFreeSockets: 128 }),
-      TC: new https.Agent({ keepAlive: true, maxSockets: 512, maxFreeSockets: 128 }),
+    //  ── سوکت‌ها: اندازه‌گیری محلی نشان داد که اگر استخر سوکت سرد باشد و ۱۰۰ درخواست
+    //  هم‌زمان بروند، Node مجبور می‌شود ~۱۰۰ handshake TLS بسازد؛ همان حلقهٔ رویدادی که
+    //  باید پیام اول را بفرستد مشغول می‌شود و «اولین پیام» تا ۱۰۰ms عقب می‌افتد.
+    //  پس: سقف سوکت محدود (تا صف روی سوکت‌های گرم بنشیند، نه handshake تازه) + پیش‌گرم
+    //  دوره‌ای، تا هیچ‌وقت سوکس سرد نداشته باشیم.
+    const maxSockets = Math.max(4, Number(opts.maxSockets) || 32);
+    const agentOpts = {
+      keepAlive: true,
+      maxSockets,
+      maxFreeSockets: maxSockets,
+      keepAliveMsecs: 20000,
+      scheduling: 'lifo',
+      timeout: 30000,
     };
+    this.agents = { TA: new https.Agent(agentOpts), TC: new https.Agent(agentOpts) };
+    //  برای تست/bench محلی که endpointها http هستند (در پروداکشن همیشه https است)
+    this.httpAgents = { TA: new http.Agent(agentOpts), TC: new http.Agent(agentOpts) };
+    this.maxSockets = maxSockets;
+    this.warmStats = { rounds: 0, opened: 0, lastAt: 0 };
     this.active = new Map();      // walletId|version -> state
     this.lastBurstAt = new Map();
     this.fired = new Map();       // boc -> ts (اکو خودمان)
     this.secStats = new Map();
     this.totalMiss = 0;
     this.events = 0;
+  }
+
+  // ---------- پیش‌گرم سوکت‌ها (بدون هیچ درخواست سنگین) ----------
+  /**
+   * n سوکتِ keep-alive به هر endpoint باز می‌کند. هدف فقط «باز بودن اتصال TLS» است؛
+   * پاسخ مهم نیست (HEAD به ریشهٔ همان host:port). یک‌بار در استارت و بعد هر ~۲۰ ثانیه،
+   * تا provider اتصال بی‌استفاده را نبندد.
+   */
+  async warmup(n = 0) {
+    const want = n || Math.min(8, Math.floor(this.maxSockets / 4));
+    const jobs = [];
+    for (let i = 0; i < want; i++) jobs.push(this._warmOne('TA'), this._warmOne('TC'));
+    const done = await Promise.all(jobs);
+    this.warmStats.rounds++;
+    this.warmStats.lastAt = Date.now();
+    this.warmStats.opened = done.filter(Boolean).length;
+    return this.warmStats.opened;
+  }
+
+  _warmOne(ep) {
+    return new Promise((resolve) => {
+      let url;
+      try { url = new URL(ep === 'TA' ? this.endpoints.tonapiSend : this.endpoints.toncenterRPC); } catch (e) { return resolve(false); }
+      const isHttp = url.protocol === 'http:';
+      const lib = isHttp ? require('http') : require('https');
+      //  نکتهٔ اندازه‌گیری‌شده: HEAD سوکت را در freeSockets نگه نمی‌دارد (انتهای پاسخ
+      //  سوکت را آزاد نمی‌کند)، ولی POST همان مسیرِ واقعیِ شلیک، سوکت را گرم و قابل‌استفاده
+      //  نگه می‌دارد. بدنه عمداً خالی است؛ پاسخ مهم نیست، «باز ماندن اتصال TLS» مهم است.
+      const body = '{}';
+      const req = lib.request({
+        hostname: url.hostname, port: url.port || (isHttp ? 80 : 443),
+        path: url.pathname || '/', method: 'POST', agent: isHttp ? this.httpAgents[ep] : this.agents[ep], timeout: 8000,
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      }, (res) => { res.resume(); res.on('end', () => resolve(true)); });
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve(false); });
+      req.end(body);
+    });
   }
 
   // ---------- اکوی خود ----------
@@ -92,16 +152,59 @@ class Burster {
   _drainEp(state, ep, now) {
     const st = state[ep];
     const tEnd = state.t0 + this.burstMs;
-    let guard = 0;
-    while (st.slot <= now && st.slot < tEnd && guard++ < 500) {
-      if (state.aborted) return;
-      const token = this.governor.take(ep, state.key);
-      if (!token) { st.slot += 5; continue; }   // سهم/سقف این لحظه پر است — چند میلی‌ثانیه بعد دوباره
-      this._fire(state, ep, token, st.slot);
-      // ضرب‌آهنگ یکنواخت بر پایهٔ سهم جاری فرماندار (با پیوستن انفجار بعدی خودبه‌خود باز می‌شود)
-      const gap = 1000 / Math.max(1, this.governor.share(ep));
-      st.slot += Math.max(2, Math.round(gap));
+    //  سهم این ثانیه از فرماندار؛ frac آن بی‌درنگ می‌رود و بقیه در spreadMs پخش می‌شود.
+    const share = Math.max(1, this.governor.share(ep));
+    const fast = Math.min(share, Math.round(share * this.frontloadFrac));
+    const rest = Math.max(0, share - fast);
+    const gap = rest > 0 ? Math.max(1, Math.round(this.spreadMs / rest)) : 0;
+    const sec = Math.floor(now / 1000);
+    if (st.sec !== sec) {
+      st.sec = sec;
+      st.inSec = 0;
+      if (st.slot < now) st.slot = now;          // عقب‌افتادگیِ ثانیهٔ قبل را جبران نکن
     }
+    let guard = 0;
+    while (st.slot <= now && st.slot < tEnd && guard++ < 600) {
+      if (state.aborted) return;
+      //  سهم این ثانیه هرگز از خودش بیشتر نمی‌شود — حتی اگر حلقه از مرز ثانیه رد شود
+      //  (قبلاً در مرز ثانیه، دو سهم پشت سر هم در یک تیک خرج می‌شد: ۲× سقف کلید).
+      if (st.inSec >= share) break;
+      const token = this.governor.take(ep, state.key);
+      if (!token) { st.slot += 4; continue; }    // سهم/سقف این ثانیه پر است
+      this._fire(state, ep, token, st.slot);
+      st.inSec = (st.inSec || 0) + 1;
+      st.slot += st.inSec <= fast ? 0 : gap;     // ۰ = همان تیک، پشت سر هم
+    }
+  }
+
+  /**
+   * ارسال خامِ BOC روی همان agent (بدون axios).
+   * اندازه‌گیری: در مسیر داغ، لایهٔ axios بین `_fire` و `https.request` ~۴ms هزینه
+   * داشت (Promise/interceptor). این تابع مستقیم می‌نویسد ⇒ ~۰٫۱ms.
+   * خروجی: Promise<{status, err}> — هرگز reject نمی‌شود (مسیر داغ نباید استثنا بدهد).
+   */
+  _post(ep, urlStr, bodyStr, headers) {
+    return new Promise((resolve) => {
+      let url;
+      try { url = new URL(urlStr); } catch (e) { return resolve({ status: 0, err: 'bad-url' }); }
+      const isHttp = url.protocol === 'http:';
+      const lib = isHttp ? http : https;
+      const req = lib.request({
+        hostname: url.hostname,
+        port: url.port || (isHttp ? 80 : 443),
+        path: url.pathname + (url.search || ''),
+        method: 'POST',
+        agent: isHttp ? this.httpAgents[ep] : this.agents[ep],
+        headers: { ...headers, 'content-length': Buffer.byteLength(bodyStr) },
+        timeout: 8000,
+      }, (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode }));
+      });
+      req.on('error', (e) => resolve({ status: 0, err: String(e.code || e.message || e) }));
+      req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ status: 0, err: 'timeout' }); });
+      req.end(bodyStr);
+    });
   }
 
   // ---------- یک شلیک ----------
@@ -128,7 +231,7 @@ class Burster {
     const headers = isTA
       ? { authorization: 'Bearer ' + token.key, 'content-type': 'application/json' }
       : { 'X-API-Key': token.key, 'content-type': 'application/json' };
-    axios.post(url, body, { headers, httpsAgent: this.agents[ep], timeout: 8000, validateStatus: () => true })
+    this._post(ep, url, JSON.stringify(body), headers)
       .then((r) => {
         const ms = Date.now() - t0;
         const kind = (r.status >= 200 && r.status < 300) ? 'ok'
@@ -230,6 +333,7 @@ class Burster {
   }
 
   shutdown() {
+    try { for (const k of Object.keys(this.agents)) this.agents[k].destroy(); } catch (e) {}
     for (const [, s] of this.active) { clearInterval(s.drain); clearTimeout(s.endTimer); }
     this.active.clear();
     for (const a of Object.values(this.agents)) a.destroy();

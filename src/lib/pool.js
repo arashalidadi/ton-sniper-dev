@@ -168,6 +168,26 @@ class BocPool {
     return false;
   }
 
+  /**
+   * «چشم» خبر می‌دهد seqno عوض شده (مثلاً یک تراکنش خروجی از این ولت در استریم دیده شد)
+   * ⇒ بدون هیچ درخواست شبکه‌ای، cache را جلو می‌بریم و استخر را بازسازی می‌کنیم.
+   * فقط عدد بزرگ‌تر پذیرفته می‌شود (عقب‌رفتن = دادهٔ کهنه یا اشتباه).
+   * فعلاً به Listeners وصل نشده؛ چون شکل دقیق payload استریم باید روی سرور تأیید شود.
+   */
+  hintSeqno(n, reason) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v < 0) return false;
+    if (this.seqnoKnown && v <= this.seqnoCache) return false;
+    const prev = this.seqnoKnown ? this.seqnoCache : null;
+    this.seqnoCache = v;
+    this.seqnoKnown = true;
+    this.lastSeqnoAt = Date.now();
+    this.neverExpire = v === 0;
+    if (this.logj) this.logj.write({ type: 'seqno-hint', tag: this.tag, from: prev, to: v, reason, ts: Date.now() });
+    this.rebuild(reason || 'ws-hint');
+    return true;
+  }
+
   /** بازسازی کامل — بعد از پایان انفجار یا تغییر وضعیت اکانت */
   rebuild(reason) {
     this.lastRebuild = Date.now();
