@@ -31,6 +31,9 @@ const { RpcPool } = require('./lib/rpc');
 const { Health } = require('./lib/health');
 const { Alerts } = require('./lib/alerts');
 const { WithdrawManager } = require('./lib/withdraw');
+const { Metrics } = require('./lib/metrics');
+const { TgBot } = require('./lib/tgbot');
+const { CompetitorTracker } = require('./lib/competitor');
 
 const NET = cfg.NETWORK;
 const MODE = cfg.MODE;
@@ -173,6 +176,20 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   }
   console.log('='.repeat(78));
 
+  // ---------- ۳ب) متریک‌ها + بات تلگرام + ردیاب رقیب ----------
+  const metrics = new Metrics({ heapWarnMb: 300, logj });
+  const competitor = new CompetitorTracker({ logj });
+  const tgCfg = cfg.TG || {};
+  const tg = new TgBot({
+    botToken: tgCfg.botToken,
+    chatId: tgCfg.chatId,
+    instanceId: tgCfg.instanceId || `${MODE}-${NET}`,
+    enabled: tgCfg.enabled !== false,
+    pollCommands: !!tgCfg.pollCommands,
+  }, { logj });
+  tg.start();
+  if (tg.enabled) console.log(`  بات تلگرام این نمونه فعال است (${tgCfg.instanceId || MODE + '-' + NET})`);
+
   // ---------- ۴) شلیک ----------
   const alerts = new Alerts(S.ALERTS); // زودتر ساخته می‌شود تا برداشت توکن هم از آن استفاده کند
   const burster = new Burster({
@@ -224,6 +241,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         const lat = Date.now() - tDetect;
         console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (پول به مقصد رفت)`);
         logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires });
+        competitor.recordWin(rec.walletId, rec.version);
+        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms`);
         if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms (${NET})`);
         refireCount.delete(key);
         return;
@@ -246,11 +265,24 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     }
     console.log(`[MISS] ${key} بعد از انفجار برداشته نشد — بررسی شود`);
     logj.write({ type: 'no-withdrawal', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), refires });
+    competitor.recordLoss({ walletId: rec.walletId, version: rec.version, ourLatencyMs: Date.now() - tDetect, source: 'settle-timeout' });
+    tg.send(`⚠️ ${key} برداشته نشد — احتمال برد رقیب. گزارش روزانه: ${JSON.stringify(competitor.summary())}`);
   }
 
   burster.onBurstEnd = (key, state) => {
     const pool = pools.get(key);
     if (pool) pool.rebuild('burst-end');
+    // متریک: ثبت نتیجهٔ انفجار
+    const totalState = (state.TA.state || 0) + (state.TC.state || 0);
+    const totalOk = (state.TA.ok || 0) + (state.TC.ok || 0);
+    const totalMiss = (state.TA.miss || 0) + (state.TC.miss || 0);
+    metrics.bump('bursts');
+    if (totalMiss > 0) metrics.bump('poolMiss', totalMiss);
+    if (totalState > 0) metrics.bump('stateTotal', totalState);
+    const totalRl = (state.TA.rl || 0) + (state.TC.rl || 0);
+    if (totalRl > 0) { metrics.bump('total429', totalRl); tg.send(`🟠 ${key}: ${totalRl} مورد ۴۲۹/۴۰۳ در این انفجار — کلید جریمه شد`); }
+    // TG: شلیک همه‌شکست
+    if (totalOk === 0 && totalState > 10) tg.send(`🔴 ${key}: همهٔ شلیک‌ها «وضعیت‌ردشده» (${totalState} state) — seqno کهنه`);
     startSettle(key, (state.meta && state.meta.tDetect) || state.t0);
   };
 
@@ -273,6 +305,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     }
     const t0 = Date.now();
     const fired = burster.burst(walletId, version, { tDetect: t0, source: src, detail });
+    // متریک مسیر داغ: فاصلهٔ «لحظهٔ تصمیم» تا «شروع شلیک» — باید <۲ms بماند (بدون انتظار شبکه)
+    metrics.fireLatency(Date.now() - t0);
     if (!fired) console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — پولِ مانده در بررسی بعد از انفجار دیده می‌شود`);
     withdraw.onInflow(walletId, version); // برداشت دستی توکن/NFT — هزینهٔ صفر اگر مأموریتی مسلح نباشد
   }
@@ -306,6 +340,25 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   }, 5000).unref();
 
   // ---------- ۸) سلامت، وضعیت، اعلان ----------
+  // هندلرهای بات تلگرام (دستورهای دوطرفه)
+  tg.onCommand('status', () => {
+    try {
+      const s = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', 'logs', 'status.json'), 'utf8'));
+      return `وضعیت: ws=${s.wsAlive}/${s.wsTarget} pools=${s.pools} heap=${s.heapMB}MB events=${s.events}`;
+    } catch (e) { return 'فایل وضعیت هنوز نوشته نشده'; }
+  });
+  tg.onCommand('pause', (arg) => {
+    const pool = pools.get(arg);
+    if (pool) { pool.stop(); return `⏸ ${arg} متوقف شد`; }
+    return `ولت ${arg} پیدا نشد`;
+  });
+  tg.onCommand('resume', (arg) => {
+    const pool = pools.get(arg);
+    if (pool) { pool.start(); return `▶️ ${arg} ادامه یافت`; }
+    return `ولت ${arg} پیدا نشد`;
+  });
+  tg.onCommand('report', () => JSON.stringify(competitor.dailyReport(), null, 2));
+
   const health = new Health({
     cfg, net: NET, mode: MODE, logj, listeners,
     getState: () => ({
@@ -315,12 +368,27 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
       burstsActive: burster.active.size,
       events: listeners.events,
-      rpcRates: rpc.rates(), // نرخ درخواست‌های پس‌زمینه (TA/TC بر ثانیه) — نمایش در پنل
+      rpcRates: rpc.rates(),
       withdraw: withdraw.summary(),
+      metrics: metrics.snapshot({
+        readRps: rpc.rates().tc,
+        sendRps: rpc.rates().ta,
+        poolReady: `${poolsReady}/${pools.size}`,
+        poolAgeS: pools.size ? Math.round(Math.max(0, ...[...pools.values()].map((p) => Date.now() - (p.lastRebuild || Date.now()))) / 1000) : 0,
+      }),
+      competitor: competitor.summary(),
     }),
     alerts,
   });
   health.start();
+
+  // TG: هشدار قطع WS > ۳۰ ثانیه (در کنار health._check)
+  setInterval(() => {
+    if (listeners.wsAlive === 0 && Date.now() - listeners.lastWsDeadAt > 30000) {
+      metrics.bump('wsGaps');
+      tg.send(`⚠️ هر دو کانال WS قطع > ۳۰ ثانیه — پولینگ پشتیبان فعال`);
+    }
+  }, 30000).unref();
 
   const status = createStatusLine(NET, () => ({
     ws: listeners.wsAlive,
@@ -352,11 +420,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   // ---------- ۱۰) توقف تمیز ----------
   function shutdown() {
     console.log('\n[STOP] ton-sniper در حال توقف...');
+    tg.send('🛑 ton-sniper در حال توقف دستی');
     listeners.stop();
     burster.shutdown();
     for (const [, p] of pools) p.stop();
     withdraw.stop();
     health.stop();
+    tg.stop();
     logj.close();
     process.exit(0);
   }
@@ -376,5 +446,6 @@ process.on('unhandledRejection', (e) => {
 process.on('uncaughtException', (e) => {
   console.error('[FATAL-UNCAUGHT]', (e && (e.stack || e.message)) || e);
   try { require('fs').appendFileSync(path.join(__dirname, '..', 'logs', 'fatal.log'), new Date().toISOString() + ' FATAL ' + String((e && (e.stack || e.message)) || e) + '\n'); } catch (_) {}
+  try { const { TgBot } = require('./lib/tgbot'); const tgE = new TgBot(cfg.TG || {}, {}); tgE.send(`💥 کرش: ${String((e && e.message) || e).slice(0, 200)}`); } catch (_) {}
   process.exit(1);
 });

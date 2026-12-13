@@ -643,7 +643,11 @@ function diagPayload() {
       fired: b.fired, ok: b.ok, state: b.state, rl: b.rl, err: b.err, miss: b.miss,
     })),
     seqnoChanges: seqnoChanges.slice(-8),
-    hint: 'اگر latencies.ms بزرگ است ⇒ تأخیر تشخیص/شلیک؛ اگر ok=0 و state>0 در burst ⇒ seqno کهنه؛ اگر ok>0 ولی no-withdrawal ⇒ رقیب زودتر برداشت کرد.',
+    // متریک‌های زنده از ضربان برنامه (پرامپت §۴.۶):
+    //   live.metrics = poolReady/poolAgeS/fireLatency صدک‌ها/حلقهٔ رویداد/429 کل/wsGaps/heap
+    //   live.competitor = درصد باخت، میانگین تأخیر رقیب (گزارش روزانهٔ کامل: دستور /report در تلگرام)
+    live: readStatus(),
+    hint: 'اگر latencies.ms بزرگ است ⇒ تأخیر تشخیص/شلیک؛ اگر ok=0 و state>0 در burst ⇒ seqno کهنه؛ اگر ok>0 ولی no-withdrawal ⇒ رقیب زودتر برداشت کرد؛ در live: metrics.httpInHotPath باید ۰ باشد و fireLatency.p95 < ۲ms.',
   };
 }
 

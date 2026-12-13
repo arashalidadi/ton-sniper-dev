@@ -153,6 +153,37 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     ok(pool.allowTaReads === false, 'قانون «TONAPI فقط ارسال» فعال است (خواندن با TONAPI ممنوع)');
   }
 
+  // ── متریک‌ها / بات تلگرام / ردیاب رقیب (رفتار آفلاین — پرامپت §۴.۲، §۴.۳، §۴.۶) ──
+  {
+    const { Metrics } = require('../src/lib/metrics');
+    const m = new Metrics({ heapWarnMb: 300 });
+    m.fireLatency(0.9); m.fireLatency(1.2); m.bump('total429', 2); m.bump('wsGaps');
+    const snap = m.snapshot({ readRps: 0.4, sendRps: 0, poolReady: '72/72', poolAgeS: 5 });
+    ok(snap.fireLatency.n === 2 && snap.total429 === 2 && snap.wsGaps === 1 && snap.httpInHotPath === 0,
+      'متریک: شمارنده‌ها و صدک‌های تأخیر درست؛ httpInHotPath صفر');
+    ok(snap.poolReady === '72/72' && typeof snap.heapMb === 'number' && snap.heapLimitMb === 300,
+      'متریک: مقادیر زنده (پول/نرخ/سن استخر) + سقف حافظه در اسنپ‌شات');
+
+    const { TgBot } = require('../src/lib/tgbot');
+    const t1 = new TgBot({}, {});
+    ok(t1.enabled === false, 'بات تلگرام بدون توکن/چت غیرفعال است (هزینهٔ صفر)');
+    t1.send('x'); // نباید بیندازد
+    const t2 = new TgBot({ botToken: 'x', chatId: 'y' }, {});
+    ok(t2.enabled === true, 'بات تلگرام با توکن+چت فعال است');
+    t2.onCommand('status', () => 'ok');
+    ok(t2._handlers.has('status'), 'بات تلگرام: دستور /status ثبت می‌شود');
+
+    const { CompetitorTracker } = require('../src/lib/competitor');
+    const ct = new CompetitorTracker({});
+    ct.recordWin('W38', 'v4R2');
+    ct.recordLoss({ walletId: 'W38', version: 'v4R2', theirLatencyMs: 12 });
+    const s = ct.summary();
+    ok(s.wins === 1 && s.losses === 1 && s.lossPct === 50 && s.avgTheirLatencyMs === 12,
+      'رقیب: ثبت برد/باخت، درصد باخت و میانگین تأخیر رقیب');
+    const rep = ct.dailyReport();
+    ok(Array.isArray(rep.busiestHours) && rep.busiestHours.length > 0, 'رقیب: گزارش روزانه با الگوی ساعتی');
+  }
+
   console.log(fail === 0 ? '═══ همهٔ تست‌ها سبز ═══' : `═══ ${fail} مورد قرمز ═══`);
   process.exit(fail === 0 ? 0 : 1);
 })().catch((e) => { console.error('[SELFTEST-ERR]', e); process.exit(2); });

@@ -170,6 +170,19 @@ const STABILITY = {
 //  (نه برنامهٔ اصلی) و در لحظهٔ انفجارِ برنامهٔ اصلی خودکار مکث می‌کند.
 const PANEL = { host: '0.0.0.0', port: 8899, token: '«یک توکن دلخواه بگذارید»', balanceRefreshSec: 15, balanceSlices: 3, balanceKeys: [] };
 
+// ─────────── ۱۱پ) بات تلگرام هر نمونه (پرامپت §۴.۲) ───────────
+//  هر اجرا (instance) یک بات و یک چت جدا دارد تا چند سرور پیام‌هایشان قاطی نشود.
+//  رخدادها: قطع WS>30s، شلیکِ همه‌شکست، برد رقیب/باخت، برداشت موفق، کرش، توقف دستی.
+//  دستورهای ورودی (اختیاری، فقط اگر pollCommands: true):
+//    /status  /pause W38|v4R2  /resume W38|v4R2  /report
+const TG = {
+  enabled: false,                       // true + توکن/چت = فعال
+  botToken: '«توکن بات — برای هر نمونه یک بات جدا»',
+  chatId: '«شناسهٔ چت خصوصی»',
+  instanceId: 'vps-1',                  // نام این نمونه در پیام‌ها
+  pollCommands: false,                  // دستورهای دوطرفه از تلگرام
+};
+
 // ─────────── ۱۱ب) برداشت دستی توکن (جتون) و NFT از پنل ───────────
 //  هیچ‌وقت خودکار نیست: فقط وقتی در پنل روی «برداشت» یک توکن/NFT می‌زنید، مأموریت
 //  ساخته می‌شود؛ برنامه 10 BOC از پیش‌ساخته می‌سازد (مقصد × کامنت انسانی — عین
@@ -217,7 +230,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS,
+  BURST, STABILITY, PANEL, TG, WITHDRAW, ENDPOINTS,
   endpoints: ENDPOINTS[NETWORK],
   WALLETS: [
     ...WALLETS_24.map((w) => ({ ...w, words: 24, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),
