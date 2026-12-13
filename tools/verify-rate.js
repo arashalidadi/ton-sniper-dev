@@ -25,6 +25,15 @@ const WALLET = process.env.WALLET || 'W38';
 const VERSION = process.env.VERSION || 'v4R2';
 const ROOT = path.join(__dirname, '..');
 
+
+/** گواهی موقت برای provider محلی — اگر نباشد خودکار می‌سازد */
+function ensureCert() {
+  const fs = require('fs');
+  const { execSync } = require('child_process');
+  if (fs.existsSync('/tmp/k.pem') && fs.existsSync('/tmp/c.pem')) return;
+  execSync('openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/k.pem -out /tmp/c.pem -days 2 -subj "/CN=127.0.0.1" 2>/dev/null');
+}
+
 const PROVIDER_SRC = `
 const https = require('https');
 const fs = require('fs');
@@ -68,6 +77,7 @@ const getJson = (port, p) => new Promise((resolve) => {
 });
 
 async function main() {
+  ensureCert();
   if (!fs.existsSync('/tmp/c.pem')) {
     console.error('ابتدا گواهی موقت بساز: openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/k.pem -out /tmp/c.pem -days 2 -subj "/CN=127.0.0.1"');
     process.exit(1);

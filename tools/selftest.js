@@ -12,6 +12,7 @@ const { CommentSource } = require('../src/lib/comments');
 const { KeyBudget } = require('../src/lib/keys');
 const { Governor } = require('../src/lib/governor');
 const { RpcPool } = require('../src/lib/rpc');
+const { KeyRing } = require('../src/lib/keypool');
 
 const LIVE = process.argv.includes('--live');
 let fail = 0;
@@ -118,6 +119,38 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     const r2 = await axios.post(cfg.endpoints.tonapiSend, { boc: item.boc }, { headers: { authorization: 'Bearer ' + taKey, 'content-type': 'application/json' }, timeout: 15000, validateStatus: () => true });
     console.log(`  TONAPI sendBoc: status=${r2.status}`);
     ok(r2.status === 200, 'TONAPI پیام stateInit/seqno=0 را می‌پذیرد (200)');
+  }
+
+
+  // ── سبد کلید: سقف واقعی، انتخاب تصادفی، جریمهٔ ۴۲۹ ──
+  {
+    const ring = new KeyRing([
+      { id: 'A', key: 'kA', caps: { mainnet: 2 } },
+      { id: 'B', key: 'kB', caps: { mainnet: 3 } },
+    ], { net: 'mainnet', capDefault: 1 });
+    ok(ring.size === 2 && ring.totalCap === 5, 'سبد کلید: دو کلید با مجموع سقف ۵/ثانیه ساخته شد');
+    const used = {};
+    const burst = async (ms) => {
+      const t0 = Date.now(); let k = 0;
+      while (Date.now() - t0 < ms) { const b = await ring.take(200); if (b) { used[b.id] = (used[b.id] || 0) + 1; k++; } }
+      return k;
+    };
+    await burst(1000);
+    const n = await burst(1000);       // ثانیهٔ دوم: باید نزدیک سقف ۵/ثانیه باشد
+    ok(n >= 4 && n <= 8, `سبد کلید در ثانیهٔ دوم ${n} مجوز داد (سقف ۵/ثانیه — اجرا می‌شود)`);
+    //  ریاضیات سطل دقیق (بدون وابستگی به زمان‌بندی حلقهٔ رویداد):
+    const bA = ring.buckets.find((x) => x.id === 'A');
+    bA.tokens = 0; bA.last = Date.now() - 500;      // نیم ثانیه گذشته
+    const got = bA.available(Date.now());
+    ok(Math.abs(got - 1) < 0.25, `پرشدگی سطل دقیق است: نیم ثانیه × سقف ۲ = ${got.toFixed(2)} (انتظار ۱)`);
+    ok(used.A > 0 && used.B > 0, 'سبد کلید بین هر دو کلید پخش کرد (تصادفی، نه فقط کلید اول)');
+    ring.penalty('A', 2000);
+    const after = ring.stats().find((x) => x.id === 'A');
+    ok(after.cooling > 0, 'کلید ۴۲۹خورده برای چند ثانیه کنار گذاشته شد (جریمه)');
+    const pool = new RpcPool({ net: 'mainnet', endpoints: cfg.endpoints, tonapiKeys: cfg.TONAPI_KEYS, toncenterKeys: cfg.TONCENTER_KEYS, timeoutMs: 1000, readRps: 5 });
+    ok(pool.sendRing.size === cfg.TONAPI_KEYS.length && pool.readRing.size === cfg.TONCENTER_KEYS.length,
+      'RpcPool دو سبد جدا دارد: ارسال=TONAPI، خواندن=Toncenter');
+    ok(pool.allowTaReads === false, 'قانون «TONAPI فقط ارسال» فعال است (خواندن با TONAPI ممنوع)');
   }
 
   console.log(fail === 0 ? '═══ همهٔ تست‌ها سبز ═══' : `═══ ${fail} مورد قرمز ═══`);

@@ -154,6 +154,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         logj,
         activeMs: cfg.STABILITY.POOL.activeMs,
         seqnoRecheckMs: S.POOL.seqnoRecheckMs,
+        bootJitterMs: S.POOL.bootJitterMs,
         onReady: (tag, size, target) => {
           if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
         },
@@ -182,6 +183,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     echoGuardMs: S.LISTEN.echoGuardMs,
     abortAllState: cfg.BURST.abortAllState,
     maxSockets: cfg.BURST.maxSockets,
+    warmTaPath: S.WARM && S.WARM.taPath,
+    warmTc: !!(S.WARM && S.WARM.tc),
     frontloadFrac: cfg.BURST.frontloadFrac,
     spreadMs: cfg.BURST.spreadMs,
     logj,
@@ -284,6 +287,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     tcKeys: cfg.TONCENTER_WS_KEYS,
     rpc,
     pollFallbackMs: S.LISTEN.pollFallbackMs,
+    pollBatch: S.LISTEN.pollBatch,
+    pollSpacingMs: S.LISTEN.pollSpacingMs,
     echoGuardMs: S.LISTEN.echoGuardMs,
     dedupMs: S.LISTEN.dedupMs,
     tcMaxAddrs: S.LISTEN.tcMaxAddrs,
@@ -338,7 +343,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     console.log(`[WARM] ${opened} سوکت keep-alive برای شلیک آماده شد (سقف ${burster.maxSockets})`);
   } catch (e) { /* پیش‌گرم اختیاری */ }
   //  هر ۲۰ ثانیه گرم نگه دار (provider اتصال بی‌استفاده را می‌بندد)
-  setInterval(() => { burster.warmup(4).catch(() => {}); }, 20000).unref();
+  setInterval(() => { burster.warmup((S.WARM && S.WARM.sockets) || 4).catch(() => {}); }, (S.WARM && S.WARM.everyMs) || 20000).unref();
 
   console.log(`[READY] ${NET} — گوش دادن روی ${listenCount} آدرس در ${cfg.WALLETS.length} ولت — منتظر واریز... (استخرها تا ${poolTarget} در حال پر شدن)`);
   logj.write({ type: 'ready', net: NET, mode: MODE, addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });

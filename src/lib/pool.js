@@ -28,7 +28,7 @@ class BocPool {
    * @param logj       لاگر
    * @param onReady    (tag, size, target)
    */
-  constructor({ tag, target, builder, source, rpc, logj, onReady, activeMs, seqnoRecheckMs }) {
+  constructor({ tag, target, builder, source, rpc, logj, onReady, activeMs, seqnoRecheckMs, bootJitterMs }) {
     this.tag = tag;
     this.target = target;
     this.builder = builder;
@@ -52,7 +52,11 @@ class BocPool {
     //  ۰ (یا false) = «بازخوانی دوره‌ای خاموش»: فقط rebuild رویدادی (پایان انفجار/تغییر وضعیت).
     //  در غیر این صورت بین ۵ ثانیه و ۶۰ ثانیه clamp می‌شود.
     const raw = seqnoRecheckMs === 0 || seqnoRecheckMs === false ? 0 : (Number(seqnoRecheckMs) || 55000);
-    this.seqnoRecheckMs = raw === 0 ? 0 : Math.max(5000, Math.min(60000, raw));
+    //  بازهٔ «بی‌کاری» استخرِ پر: قانون کاربر «seqno فقط یک‌بار در استارت».
+    //  قبلاً ۵ ثانیه بود ⇒ ۱۱۴ استخر × ۱/۵s ≈ ۲۳ درخواست در ثانیه روی Toncenter بدون
+    //  هیچ رویدادی (منبع اصلی 429). حالا پیش‌فرض ۵ دقیقه با جیتر تا هیچ‌وقت هم‌زمان نشوند.
+    this.seqnoRecheckMs = raw === 0 ? 0 : Math.max(15000, Math.min(900000, raw));
+    this.bootJitterMs = Math.max(0, Number(bootJitterMs) || 0);
     this.lastSeqnoAt = 0;
     this.errStreak = 0;        // عقب‌نشینی روی خطای پیاپی RPC
     this._refillPending = false;
@@ -67,7 +71,9 @@ class BocPool {
   start() {
     this.pumping = true;
     this.lastRebuild = Date.now();
-    this._pump();
+    //  پخش‌کردن «ساخت اولیهٔ استخرها» در زمان (خواستهٔ کاربر: هیچ‌چیز متمرکز نباشد)
+    if (this.bootJitterMs > 0) setTimeout(() => { if (this.pumping) this._pump(); }, Math.random() * this.bootJitterMs).unref();
+    else this._pump();
     return this;
   }
 
@@ -126,8 +132,10 @@ class BocPool {
     let delay;
     if (this.errStreak) delay = Math.min(30000, 2000 * this.errStreak);   // عقب‌نشینی تصاعدی روی خطا
     else if (this.items.length < this.target) delay = 300;                // در حال پر شدن
-    else if (this.neverExpire) delay = 60000;                             // پر + اکانت خاموش => ساکت
-    else delay = 5000;                                                    // پر + فعال => چک سبک (بازسازی ۴۸۰ثانیه‌ای از tickPeriodic)
+    else if (this.neverExpire) delay = 900000;                            // پر + اکانت خاموش => کاملاً ساکت
+    else delay = this.seqnoRecheckMs;                                     // پر + فعال => فقط هر seqnoRecheckMs
+    //  جیتر: بدون آن ۱۱۴ استخر در لحظهٔ صفر هم‌زمان بیدار می‌شوند (موج انفجاری درخواست)
+    delay = Math.round(delay * (0.85 + Math.random() * 0.3));
     this._inPump = false;
     if (this.pumping) setTimeout(() => this._pump(), delay).unref();
   }

@@ -16,15 +16,25 @@
  */
 const axios = require('axios');
 const https = require('https');
+const { KeyRing } = require('./keypool');
 
 class RpcPool {
-  constructor({ net, endpoints, tonapiKeys, toncenterKeys, timeoutMs }) {
+  constructor({ net, endpoints, tonapiKeys, toncenterKeys, timeoutMs, allowTaReads, readRps }) {
     this.net = net;
     this.endpoints = endpoints;
     this.taKeys = (tonapiKeys || []).filter(Boolean);
     this.tcKeys = (toncenterKeys || []).filter(Boolean);
     this.taIdx = 0;
     this.tcIdx = 0;
+    //  سبد کلید با سقف واقعی و انتخاب تصادفی:
+    //    sendRing → TONAPI (فقط ارسال BOC)      readRing → Toncenter (همهٔ کارهای عادی)
+    this.sendRing = new KeyRing(this.taKeys, { net, capDefault: 5, label: 'send' });
+    this.readRing = new KeyRing(this.tcKeys, { net, capDefault: 1, label: 'read' });
+    this.allowTaReads = !!allowTaReads;   // پیش‌فرض: نه — قانون «TONAPI فقط ارسال»
+    //  سقف **کلی** خواندن (فارغ از تعداد کلید): بدون این، ۱۱۴ استخر در استارت هم‌زمان
+    //  seqno می‌خوانند و حتی با کلیدهای زیاد هم موج انفجاری ساخته می‌شود.
+    const rps = Math.max(1, Number(readRps) || 5);
+    this._readGate = { tokens: rps, cap: rps, last: Date.now() };
     this.timeoutMs = timeoutMs || 10000;
     this.agent = new https.Agent({ keepAlive: true, maxSockets: 16 });
     this._sec = new Map(); // sec -> {ta, tc} — نرخ درخواست‌های پس‌زمینه برای پنل
@@ -53,13 +63,37 @@ class RpcPool {
     return { ta: +(ta / n).toFixed(1), tc: +(tc / n).toFixed(1) };
   }
 
-  // ---------- TONAPI REST ----------
+  // ---------- موجودی/وضعیت حساب ----------
+  /**
+   * قانون کلیدها (خواستهٔ صریح کاربر): **TONAPI فقط برای ارسال BOC**.
+   * همهٔ خواندن‌ها — از جمله همین accInfo که پولینگ پشتیبان هر ۳ ثانیه صدا می‌زند —
+   * از Toncenter می‌رود تا کلیدهای ارزشمند TONAPI مصرف نشوند.
+   * getAddressInformation → {balance: hex, state: 'active'|'uninit'|'frozen'|'nonexist'}
+   */
   async accInfo(addr, tries) {
+    const max = tries || 2;
+    let lastErr = null;
+    for (let t = 0; t < max; t++) {
+      try {
+        const res = await this._tc('getAddressInformation', { address: addr });
+        const hex = res && (res.balance || '0x0');
+        const balance = typeof hex === 'string' ? Number(BigInt(hex)) : Number(hex || 0);
+        return { balance, status: (res && res.state) || 'unknown' };
+      } catch (e) { lastErr = e; }
+    }
+    if (this.allowTaReads && this.taKeys.length) {   // فقط اگر صریحاً اجازه داده شود
+      return this._accInfoTa(addr, tries);
+    }
+    throw lastErr || new Error('toncenter unreachable');
+  }
+
+  /** مسیر قدیمی TONAPI — خاموش by default (فقط برای دیاگ) */
+  async _accInfoTa(addr, tries) {
     const max = tries || Math.max(1, this.taKeys.length);
     let lastErr = null;
     for (let t = 0; t < max; t++) {
-      const key = this.taKeys[this.taIdx % Math.max(1, this.taKeys.length)];
-      this.taIdx++;
+      const b = await this.sendRing.take(500);
+      const key = b && b.key && b.key.key;
       this._bump('ta');
       try {
         const r = await axios.get(`${this.endpoints.tonapiRest}/blockchain/accounts/${addr}`, {
@@ -69,7 +103,7 @@ class RpcPool {
           validateStatus: () => true,
         });
         if (r.status === 404) return { balance: 0, status: 'nonexist' };
-        if (r.status === 429 || r.status === 403) { lastErr = new Error('tonapi ' + r.status); continue; }
+        if (r.status === 429 || r.status === 403) { this.sendRing.penalty(b, 5000); lastErr = new Error('tonapi ' + r.status); continue; }
         if (r.status >= 300) { lastErr = new Error('tonapi ' + r.status); continue; }
         return { balance: Number(r.data.balance || 0), status: r.data.status || 'unknown' };
       } catch (e) { lastErr = e; }
@@ -78,11 +112,26 @@ class RpcPool {
   }
 
   // ---------- Toncenter JSON-RPC ----------
+  /** دروازهٔ نرخ کلی خواندن — صف می‌کند، 429 نمی‌سازد */
+  async _gateRead() {
+    const g = this._readGate;
+    const t0 = Date.now();
+    for (;;) {
+      const now = Date.now();
+      const dt = (now - g.last) / 1000;
+      if (dt > 0) { g.tokens = Math.min(g.cap, g.tokens + dt * g.cap); g.last = now; }
+      if (g.tokens >= 1) { g.tokens -= 1; return; }
+      if (now - t0 > 15000) { g.tokens = 0; g.last = now; return; }   // عبور اضطراری
+      await new Promise((r) => setTimeout(r, 20 + Math.random() * 30));
+    }
+  }
+
   async _tc(method, params) {
+    await this._gateRead();
     let lastErr = null;
-    for (let t = 0; t < Math.max(1, this.tcKeys.length); t++) {
-      const key = this.tcKeys[this.tcIdx % Math.max(1, this.tcKeys.length)];
-      this.tcIdx++;
+    for (let t = 0; t < Math.max(1, this.readRing.size); t++) {
+      const bucket = await this.readRing.take(3000);
+      const key = bucket ? bucket.key.key : (this.tcKeys[0] && this.tcKeys[0].key);
       this._bump('tc');
       try {
         const r = await axios.post(this.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method, params }, {
@@ -91,9 +140,10 @@ class RpcPool {
           timeout: this.timeoutMs,
           validateStatus: () => true,
         });
-        if (r.status === 429 || r.status === 403) { lastErr = new Error('toncenter ' + r.status); continue; }
+        if (r.status === 429 || r.status === 403) { this.readRing.penalty(bucket, 8000); lastErr = new Error('toncenter ' + r.status); continue; }
         if (r.status >= 300) { lastErr = new Error('toncenter ' + r.status + ' ' + String((r.data && r.data.error) || '').slice(0, 60)); continue; }
         if (r.data && r.data.error) { lastErr = new Error('toncenter rpc ' + (r.data.error.message || r.data.error.code)); continue; }
+        if (bucket) bucket.key._lastOk = Date.now();
         return r.data.result;
       } catch (e) { lastErr = e; }
     }
@@ -125,21 +175,21 @@ class RpcPool {
   /** ارسال BOC برای ابزارها — اول TONAPI بعد Toncenter؛ هر کدام با چرخش کلید */
   async sendBoc(boc) {
     const taErr = null;
-    for (let t = 0; t < Math.max(1, this.taKeys.length); t++) {
-      const key = this.taKeys[this.taIdx % Math.max(1, this.taKeys.length)];
-      this.taIdx++;
+    for (let t = 0; t < Math.max(1, this.sendRing.size); t++) {
+      const bucket = await this.sendRing.take(1000);
+      const key = bucket ? bucket.key.key : (this.taKeys[0] && this.taKeys[0].key);
       try {
         const r = await axios.post(this.endpoints.tonapiSend, { boc }, {
           headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
           httpsAgent: this.agent, timeout: 15000, validateStatus: () => true,
         });
         if (r.status >= 200 && r.status < 300) return 'tonapi';
-        if (r.status === 429 || r.status === 403) continue;
+        if (r.status === 429 || r.status === 403) { this.sendRing.penalty(bucket, 5000); continue; }
       } catch (e) { /* next */ }
     }
-    for (let t = 0; t < Math.max(1, this.tcKeys.length); t++) {
-      const key = this.tcKeys[this.tcIdx % Math.max(1, this.tcKeys.length)];
-      this.tcIdx++;
+    for (let t = 0; t < Math.max(1, this.readRing.size); t++) {
+      const bucket = await this.readRing.take(1000);
+      const key = bucket ? bucket.key.key : (this.tcKeys[0] && this.tcKeys[0].key);
       try {
         // قالب درست jsonRPC: params شیء {boc} — آرایه 422 می‌دهد (تست واقعی 2026-12-04)
         const r = await axios.post(this.endpoints.toncenterRPC, { id: 1, jsonrpc: '2.0', method: 'sendBoc', params: { boc } }, {

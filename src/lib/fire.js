@@ -32,6 +32,11 @@ class Burster {
     //  توزیع زمانی عوض می‌شود. frac=1 ⇒ همه در همان چند میلی‌ثانیه.
     this.frontloadFrac = opts.frontloadFrac === undefined ? 0.5 : Math.max(0, Math.min(1, Number(opts.frontloadFrac)));
     this.spreadMs = Math.max(0, Number(opts.spreadMs === undefined ? 120 : opts.spreadMs));
+    //  پیش‌گرم سوکت: با GET سبک روی TONAPI (‎/v2/status‎) انجام می‌شود، نه POST بدنهٔ خالی
+    //  روی مسیر ارسال. قبلاً POST {} به /blockchain/message می‌رفت و TONAPI با خطای
+    //  «boc» پاسخ می‌داد — همان خطایی که کاربر در حالت عادی می‌دید (بی‌ضرر ولی costful).
+    this.warmTaPath = opts.warmTaPath === undefined ? '/v2/status' : String(opts.warmTaPath);
+    this.warmTc = !!opts.warmTc;            // پیش‌گرم Toncenter لازم نیست (مسیر داغ TA است)
     this.getPool = opts.getPool;            // (walletId, version) => BocPool
     this.logj = opts.logj;
     this.onBurstEnd = opts.onBurstEnd || (() => {});
@@ -71,7 +76,10 @@ class Burster {
   async warmup(n = 0) {
     const want = n || Math.min(8, Math.floor(this.maxSockets / 4));
     const jobs = [];
-    for (let i = 0; i < want; i++) jobs.push(this._warmOne('TA'), this._warmOne('TC'));
+    for (let i = 0; i < want; i++) {
+      jobs.push(this._warmOne('TA'));
+      if (this.warmTc) jobs.push(this._warmOne('TC'));
+    }
     const done = await Promise.all(jobs);
     this.warmStats.rounds++;
     this.warmStats.lastAt = Date.now();
@@ -88,15 +96,32 @@ class Burster {
       //  نکتهٔ اندازه‌گیری‌شده: HEAD سوکت را در freeSockets نگه نمی‌دارد (انتهای پاسخ
       //  سوکت را آزاد نمی‌کند)، ولی POST همان مسیرِ واقعیِ شلیک، سوکت را گرم و قابل‌استفاده
       //  نگه می‌دارد. بدنه عمداً خالی است؛ پاسخ مهم نیست، «باز ماندن اتصال TLS» مهم است.
-      const body = '{}';
-      const req = lib.request({
-        hostname: url.hostname, port: url.port || (isHttp ? 80 : 443),
-        path: url.pathname || '/', method: 'POST', agent: isHttp ? this.httpAgents[ep] : this.agents[ep], timeout: 8000,
-        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-      }, (res) => { res.resume(); res.on('end', () => resolve(true)); });
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve(false); });
-      req.end(body);
+      const useGet = ep === 'TA' && !!this.warmTaPath;
+      const body = useGet ? null : '{}';
+      const headers = useGet ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) };
+      const go = (getMode) => new Promise((done) => {
+        const g = getMode && !!this.warmTaPath;
+        const b2 = g ? null : '{}';
+        const req = lib.request({
+          hostname: url.hostname, port: url.port || (isHttp ? 80 : 443),
+          path: g ? this.warmTaPath : (url.pathname || '/'),
+          method: g ? 'GET' : 'POST',
+          agent: isHttp ? this.httpAgents[ep] : this.agents[ep], timeout: 8000,
+          headers: g ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(b2) },
+        }, (res) => { res.resume(); res.on('end', () => done(res.statusCode)); });
+        req.on('error', () => done(0));
+        req.on('timeout', () => { try { req.destroy(); } catch (e) {} done(0); });
+        req.end(b2 || undefined);
+      });
+      (async () => {
+        //  ۱) مسیر سبک و بی‌خطا (GET /v2/status). ۲) اگر آن مسیر نبود (۴۰۴/۴۰۵)، همان
+        //  POST بدنهٔ خالی قبلی — تا در هر حال سوکت گرم شود (خطا فقط در لاگ provider می‌ماند).
+        const code = await go(true);
+        if (code >= 200 && code < 300) return resolve(true);
+        const code2 = await go(false);
+        return resolve(code2 >= 200 && code2 < 300);
+      })();
+      return;
     });
   }
 

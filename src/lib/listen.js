@@ -25,6 +25,9 @@ class Listeners {
     this.tcKeys = opts.tcKeys;
     this.rpc = opts.rpc;               // RpcPool برای پولینگ پشتیبان
     this.pollFallbackMs = opts.pollFallbackMs;
+    this.pollBatch = opts.pollBatch || 12;         // چند آدرس در هر تیک (بقیه در تیک‌های بعد)
+    this.pollSpacingMs = opts.pollSpacingMs === undefined ? 60 : Number(opts.pollSpacingMs);
+    this._pollIdx = 0;
     this.echoGuardMs = opts.echoGuardMs;
     this.dedupMs = opts.dedupMs;
     this.isFired = opts.isFired;
@@ -306,20 +309,31 @@ class Listeners {
     if (this.stopped || this.wsAlive > 0) return;
     const now = Date.now();
     if (now < (this._nextPollAt || 0)) return; // در حال عقب‌نشینی — صبر
-    let fails = 0;
-    for (const a of this.addrMap.values()) {
-      if (this.stopped) return;
+    const all = [...this.addrMap.values()];
+    if (!all.length) return;
+    //  ── اندازه‌گیری ۲۰۲۶-۱۲-۱۲ (سندباکس): با ۱۱۴ آدرس، هر تیک پولینگ **۱۱۴ درخواست**
+    //  پشت‌سرهم می‌فرستاد (۳۸/s) و Toncenter بیدرنگ 429 می‌داد. حالا هر تیک فقط یک «برش»
+    //  می‌فرستد و با فاصلهٔ تصادفی، پس یک دور کامل در چند تیک پخش می‌شود.
+    const batch = Math.max(1, Number(this.pollBatch) || 12);
+    let fails = 0, tried = 0;
+    for (let i = 0; i < batch && !this.stopped; i++) {
+      const a = all[this._pollIdx % all.length];
+      this._pollIdx = (this._pollIdx + 1) % all.length;
+      tried++;
       try {
-        const info = await this.rpc.accInfo(a.raw, 1); // یک تلاش با کلید نوبتی — نه همهٔ کلیدها
+        const info = await this.rpc.accInfo(a.raw, 1); // یک تلاش با کلید سبد — نه همهٔ کلیدها
         const bal = info.balance;
         if (!this.lastBalances.has(a.raw)) { this.lastBalances.set(a.raw, bal); continue; }
         const prev = this.lastBalances.get(a.raw);
         this.lastBalances.set(a.raw, bal);
         if (bal - prev > 0.001e9) this._deposit(a, 'poll-fallback', { delta: bal - prev });
       } catch (e) { fails++; }
+      if (this.pollSpacingMs) await new Promise((r) => setTimeout(r, this.pollSpacingMs * (0.5 + Math.random())));
     }
-    // شکست پیاپی (429/شبکه) => عقب‌نشینی تصاعدی؛ موفقیت => ریتم عادی pollFallbackMs
-    this._backoff = fails ? Math.min(60000, Math.max(6000, (this._backoff || 6000) * 2)) : 0;
+    // عقب‌نشینی فقط وقتی **همهٔ** برش شکست خورد (شبکه/کلید قطع) — نه یک 429 تکی
+    this._backoff = fails && fails === tried
+      ? Math.min(60000, Math.max(6000, (this._backoff || 6000) * 2))
+      : 0;
     this._nextPollAt = Date.now() + this._backoff;
   }
 

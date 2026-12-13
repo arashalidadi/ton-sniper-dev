@@ -34,6 +34,15 @@ const SPREAD = process.env.SPREAD !== undefined ? Number(process.env.SPREAD) : c
 const WALLET_ID = process.env.WALLET || 'W01';
 const VERSION = process.env.VERSION || 'v4R2';
 
+
+/** گواهی موقت برای provider محلی — اگر نباشد خودکار می‌سازد */
+function ensureCert() {
+  const fs = require('fs');
+  const { execSync } = require('child_process');
+  if (fs.existsSync('/tmp/k.pem') && fs.existsSync('/tmp/c.pem')) return;
+  execSync('openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/k.pem -out /tmp/c.pem -days 2 -subj "/CN=127.0.0.1" 2>/dev/null');
+}
+
 const PROVIDER_SRC = `
 const https = require('https');
 const fs = require('fs');
@@ -43,6 +52,8 @@ let baseline = null, arrivals = [], closed = false;
 const srv = http.createServer((req, res) => {
   if (req.url === '/sync') { baseline = Date.now(); arrivals = []; res.end('ok'); return; }
   if (req.url === '/report') { res.end(JSON.stringify({ baseline, arrivals, closed })); return; }
+  //  پیش‌گرم GET /v2/status (مسیر واقعیِ production) — پاسخ سبک، بدون شمردن در arrivals
+  if (req.method === 'GET') { res.writeHead(200, {'content-type':'application/json'}); res.end('{"ok":true}'); return; }
   arrivals.push({ ep: req.url.includes('toncenter') ? 'TC' : 'TA', at: Date.now() - (baseline || Date.now()) });
   req.on('data', () => {});
   req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
@@ -81,6 +92,7 @@ const httpPost = (port, p, body) => new Promise((resolve) => {
 });
 
 async function main() {
+  ensureCert();
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';   // فقط برای bench محلی با گواهی self-signed
   const { child, port } = await startProvider();
   const endpoints = {

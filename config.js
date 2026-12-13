@@ -278,7 +278,9 @@ const STABILITY = {
   //  (خطای واقعی: «address limit exceeded: current 0 + new 111 > max 100»).
   //  کد آدرس‌ها را خودش بخش‌بندی می‌کند و روی کلیدهای Toncenter می‌چرخاند؛
   //  اگر سقف کمتر باشد، خودش نصف می‌کند و دوباره وصل می‌شود.
-  LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800, tcMaxAddrs: 100 },
+  //  pollBatch/pollSpacingMs: پولینگ پشتیبان (وقتی WS قطع است) هر بار فقط «برشی» از آدرس‌ها
+  //  را با فاصله می‌فرستد — با ۱۱۴ آدرس، ۱۱۴ درخواست پشت‌سرهم = 429 فوری.
+  LISTEN: { pollFallbackMs: 3000, pollBatch: 12, pollSpacingMs: 60, echoGuardMs: 4000, dedupMs: 800, tcMaxAddrs: 100 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   //  activeMs: بازسازی کامل استخر BOC اکانت فعال (باید < ۶۰۰ ثانیه بماند).
@@ -292,7 +294,12 @@ const STABILITY = {
   //            بدون آن پر کردن ۱۱۱ استخر ~۳۵ دقیقه CPU می‌برد ⇒ هیچ استخری ready نمی‌شد.
   //            خودش با tweetnacl مقایسه می‌شود؛ اگر یکی نبود، خودکار غیرفعال می‌شود.
   //  maxPerPool: سقف BOC هر استخر (با امضای بومی ۳۴۰ در چند ثانیه پر می‌شود).
-  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 55000, nativeSign: true, maxPerPool: 340 },
+  //  seqnoRecheckMs: فقط «تورِ اطمینان» است — قانون اصلی: seqno یک‌بار در استارت و
+  //  بعد از آن فقط با رویداد (تراکنش دیده‌شده/state/ok). ۵۵ ثانیه یعنی ۱۱۴ استخر × ۱/۵۵s ≈ ۲
+  //  درخواست در ثانیه؛ با ۵ دقیقه می‌شود ۰٫۴ و با جیتر هم‌زمان نمی‌شوند.
+  //  پیش‌گرم سوکت: GET سبک روی TONAPI (نه POST بدنهٔ خالی روی مسیر ارسال ⇒ خطای «boc» حذف می‌شود)
+  WARM: { taPath: '/v2/status', tc: false, everyMs: 20000, sockets: 4, bootSockets: 16 },
+  POOL: { margin: 40, activeMs: 480000, seqnoRecheckMs: 300000, bootJitterMs: 20000, nativeSign: true, maxPerPool: 340 },
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 45 },
   ALERTS: {
     enabled: false,
@@ -308,6 +315,18 @@ const STABILITY = {
 // ─────────── ۱۱) پنل وضعیت (پروسهٔ جدا؛ فقط فایل‌خوان؛ صفر اثر روی مسیر داغ) ───────────
 //  اجرا: npm run panel   →  http://127.0.0.1:8787  (از راه دور: SSH tunnel)
 //  روی Railway/هر PaaS: پورت از env PORT می‌آید و پنل همان‌جا گوش می‌دهد.
+//  ─────────── سیاست کلیدها (خواستهٔ صریح کاربر) ───────────
+//  • TONAPI گران و کمیاب است ⇒ فقط «ارسال BOC» (مسیر شلیک و ابزارهای ارسال).
+//  • همهٔ کارهای عادی (seqno، موجودی، جتونی، NFT، پنل، چک‌ها) ⇒ Toncenter.
+//  • انتخاب کلید تصادفی است و سقف هر کلید (caps) با «کیسهٔ توکن» اجرا می‌شود؛
+//      این‌طور چند سرور/چند نسخه که هم‌زمان اجرا می‌شوند بار را بین کلیدها پخش می‌کنند.
+//  • caps بولین نیست: همان عددهای config سقف «درخواست بر ثانیه» هر کلید است.
+const KEY_POLICY = {
+  allowTaReads: false,   // خواندن با TONAPI ممنوع (فقط ارسال)
+  readRps: 5,            // سقف کلی خواندن (درخواست بر ثانیه) — فارغ از تعداد کلیدها
+  readRpsBurst: 3,       // صبر/عبور اضطراری سبد خواندن (ثانیه)
+};
+
 const PANEL = { host: '0.0.0.0', port: 8899, token: 'd0cb93ac0329d04c8fc72610', balanceRefreshSec: 86400, balanceSlices: 4, balanceKeys: [] };
 
 
@@ -352,7 +371,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS,
+  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS, KEY_POLICY,
   //  امکان جایگزینی endpoint با env (فقط برای تست محلی/سنجش نرخ؛ در پروداکشن لازم نیست):
   //    SNIPER_TONAPI_SEND=http://127.0.0.1:9000/ta  SNIPER_TONCENTER_RPC=...
   endpoints: {
