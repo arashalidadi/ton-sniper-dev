@@ -212,7 +212,9 @@ function pickEp() {
   return (Math.random() * capTotal < SHARE.TA) ? 'TA' : 'TC';
 }
 
+const TRACE = process.env.SNIPER_TRACE === '1';   // فقط برای «پنجرهٔ زنده» پنل (هزینه در حالت خاموش: صفر)
 function sendOne(b, ep) {
+  const t0 = TRACE ? Date.now() : 0;
   const token = governor.take(ep, 'stream');
   if (!token) return;
   const item = S.items.shift();
@@ -232,11 +234,13 @@ function sendOne(b, ep) {
       else if (r.status === 429 || r.status === 403) { S.rl++; S.sec.rl++; governor.bench(ep, token.keyId); }
       else if (r.status === 406 || r.status === 500) { S.st++; S.sec.st++; }
       else { S.err++; S.sec.err++; }
+      if (TRACE) process.stdout.write('[TRACE] ' + JSON.stringify({ ep, st: r.status, ms: Date.now() - t0 }) + '\n');
     })
     .catch((e) => {
       const st = e.response ? e.response.status : 0;
       if (st === 429 || st === 403) governor.bench(ep, token.keyId);
       S.err++; S.sec.err++;
+      if (TRACE) process.stdout.write('[TRACE] ' + JSON.stringify({ ep, st: st, ms: Date.now() - t0, e: String(e.code || '').slice(0, 24) }) + '\n');
     });
   // نگه‌داشتن reservoir (در حالت chain مصرف شده؛ در load ثابت است)
   if (MODE === 'chain' && S.items.length < POOL) fill(b);   // نگاه‌داشتن reservoir پر (بساز-بفرست پیوسته)

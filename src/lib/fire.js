@@ -35,6 +35,7 @@ class Burster {
     //  پیش‌گرم سوکت: با GET سبک روی TONAPI (‎/v2/status‎) انجام می‌شود، نه POST بدنهٔ خالی
     //  روی مسیر ارسال. قبلاً POST {} به /blockchain/message می‌رفت و TONAPI با خطای
     //  «boc» پاسخ می‌داد — همان خطایی که کاربر در حالت عادی می‌دید (بی‌ضرر ولی costful).
+    this.traffic = opts.traffic || null;      // پنجرهٔ زنده (اختیاری، خاموش = هزینهٔ صفر)
     this.warmTaPath = opts.warmTaPath === undefined ? '/v2/status' : String(opts.warmTaPath);
     this.warmTc = !!opts.warmTc;            // پیش‌گرم Toncenter لازم نیست (مسیر داغ TA است)
     this.getPool = opts.getPool;            // (walletId, version) => BocPool
@@ -209,6 +210,9 @@ class Burster {
    * خروجی: Promise<{status, err}> — هرگز reject نمی‌شود (مسیر داغ نباید استثنا بدهد).
    */
   _post(ep, urlStr, bodyStr, headers) {
+    //  پنجرهٔ زنده: در حالت خاموش این دو خط هزینه‌ای ندارند (یک if + null)
+    const tr = this.traffic;
+    const tRec = tr && tr.on ? { ep, m: 'POST', p: urlStr, b: Buffer.byteLength(bodyStr), t0: Date.now() } : null;
     return new Promise((resolve) => {
       let url;
       try { url = new URL(urlStr); } catch (e) { return resolve({ status: 0, err: 'bad-url' }); }
@@ -224,10 +228,19 @@ class Burster {
         timeout: 8000,
       }, (res) => {
         res.resume();
-        res.on('end', () => resolve({ status: res.statusCode }));
+        res.on('end', () => {
+          if (tRec) { tRec.st = res.statusCode; tRec.ms = Date.now() - tRec.t0; tr.record(tRec); }
+          resolve({ status: res.statusCode });
+        });
       });
-      req.on('error', (e) => resolve({ status: 0, err: String(e.code || e.message || e) }));
-      req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ status: 0, err: 'timeout' }); });
+      req.on('error', (e) => {
+        if (tRec) { tRec.ms = Date.now() - tRec.t0; tRec.e = String(e.code || e.message || e); tr.record(tRec); }
+        resolve({ status: 0, err: String(e.code || e.message || e) });
+      });
+      req.on('timeout', () => {
+        if (tRec) { tRec.ms = Date.now() - tRec.t0; tRec.e = 'timeout'; tr.record(tRec); }
+        try { req.destroy(); } catch (e) {} resolve({ status: 0, err: 'timeout' });
+      });
       req.end(bodyStr);
     });
   }

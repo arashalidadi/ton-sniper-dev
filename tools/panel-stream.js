@@ -18,7 +18,7 @@ const path = require('path');
 const MAX_STREAMS = 3;
 const MAX_LINES = 120;
 
-function createStreamManager({ root, logDir, cfg }) {
+function createStreamManager({ root, logDir, cfg, traffic }) {
   const runs = new Map(); // key -> record
   try { fs.mkdirSync(logDir, { recursive: true }); } catch (e) { /* بی‌اثر */ }
 
@@ -67,14 +67,27 @@ function createStreamManager({ root, logDir, cfg }) {
       fh.on('error', () => { fh = null; });           // نبودِ پوشه/دیسکِ پر نباید پنل را بیندازد
     } catch (e) { fh = null; }
 
-    const proc = spawn(process.execPath, args, { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    //  SNIPER_TRACE همیشه روشن است؛ ولی «پنجرهٔ زنده» فقط وقتی ضبط می‌کند که خودت روشنش کنی
+    const proc = spawn(process.execPath, args, { cwd: root, env: { ...process.env, SNIPER_TRACE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     const run = {
       key, wallet, version, pid: proc.pid, args, startedAt: Date.now(), lastAt: Date.now(),
       alive: true, exitCode: null, lines: [], fh, rate, mode, ep, logPath,
     };
     runs.set(key, run);
     record(run, `# شروع ${new Date().toISOString()} | node ${args.join(' ')}`);
-    const onData = (buf) => String(buf).split(/\r?\n/).filter((l) => l.length).forEach((l) => record(run, l));
+    const onData = (buf) => String(buf).split(/\r?\n/).filter((l) => l.length).forEach((l) => {
+      if (l.startsWith('[TRACE] ')) {
+        //  متادیتای درخواست جریان ارسال مداوم → پنجرهٔ زنده (فقط وقتی روشن است)
+        if (traffic && traffic.on) {
+          try {
+            const t = JSON.parse(l.slice(8));
+            traffic.record({ src: 'stream', ep: t.ep, m: 'sendBoc', p: (t.ep === 'TA' ? cfg.endpoints.tonapiSend : cfg.endpoints.toncenterRPC), st: t.st, ms: t.ms, b: 0, e: t.e || null });
+          } catch (e) { /* */ }
+        }
+        return;                        // در لاگ/تیل پنل دیده نشود (ضد شلوغی)
+      }
+      record(run, l);
+    });
     proc.stdout.on('data', onData);
     proc.stderr.on('data', onData);
     proc.on('exit', (code, sig) => {

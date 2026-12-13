@@ -321,6 +321,18 @@ const STABILITY = {
 //  • انتخاب کلید تصادفی است و سقف هر کلید (caps) با «کیسهٔ توکن» اجرا می‌شود؛
 //      این‌طور چند سرور/چند نسخه که هم‌زمان اجرا می‌شوند بار را بین کلیدها پخش می‌کنند.
 //  • caps بولین نیست: همان عددهای config سقف «درخواست بر ثانیه» هر کلید است.
+//  ─────────── بات تلگرام هر نمونه (اختیاری) ───────────
+//  توکن/چت را در «متغیرهای محیطی» بگذار، نه در گیت:
+//    TG_BOT_TOKEN=123456:ABC…   TG_CHAT_ID=123456789   SNIPER_INSTANCE=railway-eu-1
+//    TG_POLL=1  → دستورهای دوطرفه (/status /pause /resume /report) فعال می‌شود
+const TG = {
+  botToken: process.env.TG_BOT_TOKEN || '',
+  chatId: process.env.TG_CHAT_ID || '',
+  instanceId: process.env.SNIPER_INSTANCE || '',
+  pollCommands: process.env.TG_POLL === '1',
+  enabled: process.env.SNIPER_TG !== '0',
+};
+
 const KEY_POLICY = {
   allowTaReads: false,   // خواندن با TONAPI ممنوع (فقط ارسال)
   readRps: 5,            // سقف کلی خواندن (درخواست بر ثانیه) — فارغ از تعداد کلیدها
@@ -371,7 +383,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS, KEY_POLICY,
+  BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS, KEY_POLICY, TG,
   //  امکان جایگزینی endpoint با env (فقط برای تست محلی/سنجش نرخ؛ در پروداکشن لازم نیست):
   //    SNIPER_TONAPI_SEND=http://127.0.0.1:9000/ta  SNIPER_TONCENTER_RPC=...
   endpoints: {

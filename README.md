@@ -161,6 +161,9 @@ node tools/reconfig.js --seed-file /tmp/w1.seed --dest-file deploy/dest-pool.txt
   push می‌کند (نیازی به فورک/سرویس جدید در Railway نیست). یا در Railway سرویس را
   مستقیم به مخزن اصلی وصل کن.
 - راهنمای گام‌به‌گام: [`deploy/RAILWAY.md`](deploy/RAILWAY.md)
+- توکن Railway (سه نوعش و خطای «سکرت وجود ندارد») + چند نمونه/چند سرور: [`docs/MULTI-INSTANCE.md`](docs/MULTI-INSTANCE.md)
+- بات تلگرام هر نمونه: [`docs/TELEGRAM.md`](docs/TELEGRAM.md)
+- دیدن زندهٔ درخواست‌ها/پاسخ‌ها در پنل (بدون HTTP Toolkit): [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) §۶
 
 ### جریان پیوستهٔ BOC (تست بار / ارسال مداوم به یک آدرس دلخواه)
 ```bash

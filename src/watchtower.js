@@ -34,6 +34,7 @@ const { WithdrawManager } = require('./lib/withdraw');
 const { Metrics } = require('./lib/metrics');
 const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
+const { Traffic } = require('./lib/traffic');
 
 const NET = cfg.NETWORK;
 const MODE = cfg.MODE;
@@ -70,13 +71,17 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const taKeyIds = idList(process.env.SNIPER_TA_KEYS);
   const tcKeyIds = idList(process.env.SNIPER_TC_KEYS);
 
-  // ---------- ۰) زیرساخت: rpc، بودجهٔ کلیدها، فرماندار ----------
+  // ---------- ۰) زیرساخت: پنجرهٔ زنده (خاموش پیش‌فرض)، rpc، بودجهٔ کلیدها، فرماندار ----------
+  //  SNIPER_TRAFFIC=1 یا پرچم runtime/traffic.flag (از پنل) آن را روشن می‌کند.
+  const traffic = new Traffic({ enabledByEnv: process.env.SNIPER_TRAFFIC === '1' });
   const rpc = new RpcPool({
     net: NET,
     endpoints: cfg.endpoints,
     tonapiKeys: cfg.TONAPI_WS_KEYS,
-    toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === NET) ? k.key : null)).filter(Boolean),
+    //  شیء کامل پاس داده می‌شود تا caps هر کلید (سقف واقعی) در سبد کلید حفظ شود
+    toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => (k.net === 'both' || k.net === NET)),
   });
+  rpc.traffic = traffic;
 
   let taEntries = cfg.TONAPI_KEYS.map((k) => ({ id: k.id, key: k.key, cap: (k.caps && k.caps[NET]) || 0 }));
   if (taKeyIds.length) {
@@ -199,6 +204,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     burstMs: cfg.BURST.MS,
     echoGuardMs: S.LISTEN.echoGuardMs,
     abortAllState: cfg.BURST.abortAllState,
+    traffic,                                  // پنجرهٔ زنده (null/خاموش = هزینهٔ صفر)
     maxSockets: cfg.BURST.maxSockets,
     warmTaPath: S.WARM && S.WARM.taPath,
     warmTc: !!(S.WARM && S.WARM.tc),

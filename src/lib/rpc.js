@@ -22,14 +22,21 @@ class RpcPool {
   constructor({ net, endpoints, tonapiKeys, toncenterKeys, timeoutMs, allowTaReads, readRps }) {
     this.net = net;
     this.endpoints = endpoints;
-    this.taKeys = (tonapiKeys || []).filter(Boolean);
-    this.tcKeys = (toncenterKeys || []).filter(Boolean);
+    //  نرمال‌سازی: ورودی ممکن است آرایهٔ رشته یا آرایهٔ {id,key,caps} باشد.
+    //  (باگ واقعی که در بازبینی پیدا شد: اگر رشته بود، `bucket.key.key` می‌شد undefined
+    //   و همهٔ درخواست‌های Toncenter بدون هدر کلید می‌رفتند ⇒ ۴۰۳/۴۲۹.)
+    const normKeys = (arr) => (arr || []).filter(Boolean).map((k, i) => (
+      typeof k === 'string' ? { id: 'K' + (i + 1), key: k, caps: {} } : k
+    ));
+    this.taKeys = normKeys(tonapiKeys);
+    this.tcKeys = normKeys(toncenterKeys);
     this.taIdx = 0;
     this.tcIdx = 0;
     //  سبد کلید با سقف واقعی و انتخاب تصادفی:
     //    sendRing → TONAPI (فقط ارسال BOC)      readRing → Toncenter (همهٔ کارهای عادی)
     this.sendRing = new KeyRing(this.taKeys, { net, capDefault: 5, label: 'send' });
     this.readRing = new KeyRing(this.tcKeys, { net, capDefault: 1, label: 'read' });
+    this.traffic = null;                  // پنجرهٔ زنده (watchtower وصل می‌کند)
     this.allowTaReads = !!allowTaReads;   // پیش‌فرض: نه — قانون «TONAPI فقط ارسال»
     //  سقف **کلی** خواندن (فارغ از تعداد کلید): بدون این، ۱۱۴ استخر در استارت هم‌زمان
     //  seqno می‌خوانند و حتی با کلیدهای زیاد هم موج انفجاری ساخته می‌شود.
@@ -128,6 +135,8 @@ class RpcPool {
 
   async _tc(method, params) {
     await this._gateRead();
+    const tr = this.traffic;
+    const tRec = tr && tr.on ? { src: 'engine', ep: 'TC', m: method, p: this.endpoints.toncenterRPC, t0: Date.now() } : null;
     let lastErr = null;
     for (let t = 0; t < Math.max(1, this.readRing.size); t++) {
       const bucket = await this.readRing.take(3000);
@@ -144,8 +153,12 @@ class RpcPool {
         if (r.status >= 300) { lastErr = new Error('toncenter ' + r.status + ' ' + String((r.data && r.data.error) || '').slice(0, 60)); continue; }
         if (r.data && r.data.error) { lastErr = new Error('toncenter rpc ' + (r.data.error.message || r.data.error.code)); continue; }
         if (bucket) bucket.key._lastOk = Date.now();
+        if (tRec) { tRec.st = r.status; tRec.ms = Date.now() - tRec.t0; tr.record(tRec); }
         return r.data.result;
-      } catch (e) { lastErr = e; }
+      } catch (e) {
+        lastErr = e;
+        if (tRec) { tRec.st = 0; tRec.e = String(e.code || e.message || e).slice(0, 60); tRec.ms = Date.now() - tRec.t0; tr.record(tRec); }
+      }
     }
     throw lastErr || new Error('toncenter unreachable');
   }

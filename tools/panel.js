@@ -29,6 +29,7 @@ const https = require('https');
 const cfg = require('../config');
 const { deriveAddresses } = require('../src/lib/boc');
 const { createStreamManager } = require('./panel-stream');
+const { Traffic, readTraffic, setTraffic } = require('../src/lib/traffic');
 
 const PANEL = (cfg.PANEL && cfg.PANEL.port) ? cfg.PANEL : { host: '0.0.0.0', port: 8899, token: '' };
 // همان تقسیم بین سرورها (SNIPER_WALLETS): پنل هر نمونه فقط ولت‌های همان نمونه را نشان می‌دهد
@@ -45,7 +46,11 @@ const STATUS = path.join(LOGDIR, 'status.json');
 const WJOBS = path.join(RUNTIME, 'withdraw-jobs.json');
 try { fs.mkdirSync(LOGDIR, { recursive: true }); fs.mkdirSync(RUNTIME, { recursive: true }); } catch (e) { /* */ }
 // ارسال مداوم (پروسهٔ فرزند tools/stream.js) — پنل خودش هیچ درخواستی به شبکه نمی‌زند
-const streams = createStreamManager({ root: path.join(__dirname, '..'), logDir: LOGDIR, cfg });
+//  پنجرهٔ زنده: پنل رخدادهای «ارسال مداوم» را ضبط می‌کند؛ رخدادهای خود موتور
+//  (شلیک/خواندن) را فرایند watchtower در همان فایل می‌نویسد — هر دو در حالت خاموش صفر هزینه‌اند.
+const traffic = new Traffic({ enabledByEnv: process.env.SNIPER_TRAFFIC === '1' });
+traffic.refresh();
+const streams = createStreamManager({ root: path.join(__dirname, '..'), logDir: LOGDIR, cfg, traffic });
 
 const BAL = {
   // ۰ = کاملاً خاموش: پنل هیچ درخواست موجودی/جتون/NFT نمی‌زند (فقط وضعیت و لاگ‌ها)
@@ -376,6 +381,19 @@ const PAGE = `<!doctype html>
   ارسال با همان سقف کلیدهای برنامه انجام می‌شود (بدون 429). این بخش پروسهٔ جداست و روی مسیر داغ هیچ اثری ندارد. حداکثر ۳ جریان هم‌زمان.</div>
 </div>
 
+<h2>🔎 پنجرهٔ زندهٔ درخواست‌ها (اختیاری — خاموش = هزینهٔ صفر)</h2>
+<div class="card">
+  <div class="jrow">
+    <button class="wdr" onclick="trafficSet('on')">▶ روشن‌کردن ثبت</button>
+    <button class="cxl" onclick="trafficSet('off')">■ خاموش</button>
+    <button class="cxl" onclick="trafficSet('clear')">🧹 پاک‌کردن</button>
+    <span class="sec" id="trState">—</span>
+  </div>
+  <div class="sec">هر درخواست خروجی (شلیک، خواندن seqno، ارسال مداوم) + کد پاسخ + مدت (ms) — <b>فقط متادیتا، بدون بدنه و بدون ذخیرهٔ دائمی</b>. روشن‌کردن حداکثر ۲ ثانیه طول می‌کشد تا موتور ببیند؛ خاموش‌کردن فوری است.</div>
+  <table id="trStats"><tbody><tr><td class="dim">—</td></tr></tbody></table>
+  <table id="trEvents"><tbody><tr><td class="dim">—</td></tr></tbody></table>
+</div>
+
 <h2>👛 ولت‌ها و موجودی‌ها</h2>
 <div class="sec" id="balstate">…</div>
 <table id="wallets"><tbody><tr><td class="dim">در حال دریافت موجودی…</td></tr></tbody></table>
@@ -432,6 +450,11 @@ async function tick() {
     renderWallets(d);
     fillStreamSelectors(d.wallets || []);
     renderStreams();
+    renderTraffic();
+    if (!trTimer) fetch('/api/traffic').then(r => r.ok ? r.json() : null).then(t => {
+      // اگر قبلاً روشن شده بود، خودکار زنده بماند
+      if (t && t.enabled && !trTimer) trTimer = setInterval(renderTraffic, 1500);
+    }).catch(() => {});
     const tb = document.querySelector('#feed tbody');
     tb.innerHTML = d.events.length
       ? d.events.map((e) => '<tr><td class="mono ' + (COLOR[e.type] || '') + '">' + esc(fmtEv(e)) + '</td></tr>').join('')
@@ -484,6 +507,37 @@ async function stopAllStreams() {
   if (!confirm('همهٔ جریان‌های ارسال مداوم متوقف شوند؟')) return;
   await fetch('/api/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stopAll' }) });
   renderStreams();
+}
+var trTimer = null;
+async function trafficSet(action) {
+  var r = await fetch('/api/traffic', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: action }) });
+  var j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) { alert('❌ HTTP ' + r.status); return; }
+  if (action === 'off') { if (trTimer) { clearInterval(trTimer); trTimer = null; } }
+  renderTraffic();
+  if (action === 'on' && !trTimer) trTimer = setInterval(renderTraffic, 1500);
+}
+function trBadge(st) {
+  if (st == null) return '<span class="dim">—</span>';
+  if (st === 429 || st === 403) return '<span class="bad">' + st + '</span>';
+  if (st >= 200 && st < 300) return '<span class="ok">' + st + '</span>';
+  if (st === 0) return '<span class="bad">خطا</span>';
+  return '<span class="sec">' + st + '</span>';
+}
+async function renderTraffic() {
+  try {
+    var r = await fetch('/api/traffic?n=120'); if (!r.ok) return;
+    var d = await r.json();
+    if (Q('trState')) Q('trState').innerHTML = d.enabled ? '<span class="ok">● روشن</span> — کل ' + d.total + ' | ok ' + d.ok + ' | 429 ' + d.rl + ' | خطا ' + d.err : '<span class="dim">○ خاموش (هیچ چیزی ثبت نمی‌شود)</span>';
+    if (Q('trStats')) Q('trStats').innerHTML = (d.stats || []).length
+      ? '<tr><td class="dim">مسیر</td><td class="dim">تعداد</td><td class="dim">ok</td><td class="dim">429</td><td class="dim">خطا</td><td class="dim">میانگین ms</td></tr>' + d.stats.map(function (s) {
+        return '<tr><td class="dim sec">' + esc(s.key) + '</td><td>' + s.n + '</td><td>' + s.ok + '</td><td>' + (s.rl ? '<span class="bad">' + s.rl + '</span>' : 0) + '</td><td>' + s.err + '</td><td>' + (s.avgMs == null ? '—' : s.avgMs) + '</td></tr>';
+      }).join('') : '<tr><td class="dim">هنوز رخدادی نیست — اگر روشن کردی، ۲ ثانیه صبر کن یا یک شلیک/جریان راه بینداز.</td></tr>';
+    if (Q('trEvents')) Q('trEvents').innerHTML = (d.events || []).length
+      ? '<tr><td class="dim">ساعت</td><td class="dim">منبع</td><td class="dim">مسیر</td><td class="dim">پاسخ</td><td class="dim">ms</td><td class="dim">بایت</td></tr>' + d.events.map(function (e) {
+        return '<tr><td class="dim">' + new Date(e.t).toLocaleTimeString('fa-IR') + '</td><td class="sec">' + esc(e.src) + '/' + esc(e.ep) + '</td><td class="dim sec">' + esc(e.p) + '</td><td>' + trBadge(e.st) + (e.e ? ' <span class="bad">' + esc(e.e) + '</span>' : '') + '</td><td>' + (e.ms == null ? '—' : e.ms) + '</td><td class="dim">' + (e.b || '—') + '</td></tr>';
+      }).join('') : '<tr><td class="dim">—</td></tr>';
+  } catch (e) {}
 }
 async function renderStreams() {
   try {
@@ -727,6 +781,29 @@ const server = http.createServer((req, res) => {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ok: true, max: 3, streams: streams.status() }));
+    return;
+  }
+  // ---------- پنجرهٔ زندهٔ درخواست‌ها ----------
+  if (url.pathname === '/api/traffic' && req.method === 'POST') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let out = {};
+      try {
+        const cmd = JSON.parse(body || '{}');
+        out = setTraffic(String(cmd.action || 'status'));
+        traffic.refresh();                     // پنل بی‌درنگ همگام شود
+      } catch (e) { out = { ok: false, err: String(e.message || e) }; }
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, ...out }));
+    });
+    return;
+  }
+  if (url.pathname === '/api/traffic') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(readTraffic(Math.min(500, Number(url.searchParams.get('n')) || 150))));
     return;
   }
   if (url.pathname === '/api/diag') {
