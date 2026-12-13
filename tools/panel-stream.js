@@ -52,6 +52,7 @@ function createStreamManager({ root, logDir, cfg }) {
       if (Number.isInteger(i) && i >= 0) args.push('--dest-index', String(i));
     }
     const cleanIds = (v) => String(v || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^[TC]\d+$/.test(x));
+    if (Number.isInteger(Number(opts.seqno)) && Number(opts.seqno) >= 0) args.push('--seqno', String(Number(opts.seqno)));
     const keys = cleanIds(opts.keys);
     if (keys.length) args.push('--keys', keys.join(','));
     const tcKeys = cleanIds(opts.tcKeys).filter((x) => x.startsWith('C'));

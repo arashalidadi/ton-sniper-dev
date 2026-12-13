@@ -365,6 +365,8 @@ const PAGE = `<!doctype html>
     <span class="sec">مقصد</span><select id="stD"></select>
     <span class="sec">درخواست/ث</span><input id="stRate" type="number" min="1" max="200" value="20" style="width:64px;background:#0d1117;color:var(--txt);border:1px solid #30363d;border-radius:6px;padding:3px 6px">
     <span class="sec">سرویس</span><select id="stEp"><option value="tonapi">TONAPI</option><option value="toncenter">Toncenter</option><option value="both">هر دو</option></select>
+    <select id="stMode" title="chain = seqno واقعی از شبکه (پروداکشن) | load = فقط تست نرخ"><option value="chain">chain</option><option value="load">load (تست)</option></select>
+    <input id="stSeqno" type="number" min="0" placeholder="seqno (فقط load)" style="width:120px;background:#0d1117;color:var(--txt);border:1px solid #30363d;border-radius:6px;padding:3px 6px">
     <input id="stKeys" placeholder="کلیدهای TONAPI: T6,T4 (خالی=همه)" style="width:210px;background:#0d1117;color:var(--txt);border:1px solid #30363d;border-radius:6px;padding:3px 6px">
     <button class="wdr" onclick="startStream()">▶ شروع</button>
     <button class="cxl" onclick="stopAllStreams()">■ همه</button>
@@ -467,7 +469,8 @@ async function startStream() {
   if (!Q('stW').value || !Q('stV').value) { alert('اول ولت و نسخه را انتخاب کن'); return; }
   var cmd = { action: 'start', wallet: Q('stW').value, version: Q('stV').value,
               destIndex: Q('stD').value, rate: Number(Q('stRate').value) || 20,
-              ep: Q('stEp').value, keys: Q('stKeys').value };
+              ep: Q('stEp').value, keys: Q('stKeys').value, mode: Q('stMode') ? Q('stMode').value : 'chain',
+              seqno: Q('stSeqno') ? Q('stSeqno').value : '' };
   var r = await fetch('/api/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
   var j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok || !j.ok) alert('❌ ' + (j.error || ('HTTP ' + r.status)));

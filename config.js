@@ -353,7 +353,13 @@ module.exports = {
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
   BURST, STABILITY, PANEL, WITHDRAW, ENDPOINTS,
-  endpoints: ENDPOINTS[NETWORK],
+  //  امکان جایگزینی endpoint با env (فقط برای تست محلی/سنجش نرخ؛ در پروداکشن لازم نیست):
+  //    SNIPER_TONAPI_SEND=http://127.0.0.1:9000/ta  SNIPER_TONCENTER_RPC=...
+  endpoints: {
+    ...ENDPOINTS[NETWORK],
+    ...(process.env.SNIPER_TONAPI_SEND ? { tonapiSend: process.env.SNIPER_TONAPI_SEND } : {}),
+    ...(process.env.SNIPER_TONCENTER_RPC ? { toncenterRPC: process.env.SNIPER_TONCENTER_RPC } : {}),
+  },
   WALLETS: [
     ...WALLETS_24.map((w) => ({ ...w, words: 24, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),
     ...WALLETS_12.map((w) => ({ ...w, words: 12, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),

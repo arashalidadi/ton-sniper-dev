@@ -14,6 +14,7 @@
     "selftest": "node tools/selftest.js",
     "stream": "node tools/stream.js",
     "bench": "node tools/bench-burst.js",
+    "verify-rate": "node tools/verify-rate.js",
     "recfg": "node tools/reconfig.js",
     "proof-dest": "node tools/proof-dest.js"
   },
