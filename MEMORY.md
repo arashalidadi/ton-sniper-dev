@@ -101,7 +101,14 @@
 
 ## ۶) دستورهای عملیاتی
 
-### گرفتن برنچ روی سرور (روش درست)
+### گرفتن برنچ روی سرور (روش درست — یک دستور)
+```bash
+cd ~/wallet/ton-sniper-prod
+./deploy/switch-branch.sh          # بکاپ config + کامیت WIP + سوییچ + npm ci + selftest
+```
+تقلب‌نامهٔ کامل (`git branch -a`, «staged یعنی هیچ‌جا ذخیره نشده»، خطر overwrite شدن `config.js`): `deploy/GIT-CHEATSHEET.md`
+
+### گرفتن برنچ روی سرور (دستی)
 ```bash
 cd ~/wallet/ton-sniper-prod
 git add -A && git commit -m "wip: تغییرات مدل قبلی روی main"   # ذخیرهٔ کار مدل قبلی
