@@ -16,7 +16,8 @@
     "bench": "node tools/bench-burst.js",
     "verify-rate": "node tools/verify-rate.js",
     "recfg": "node tools/reconfig.js",
-    "proof-dest": "node tools/proof-dest.js"
+    "proof-dest": "node tools/proof-dest.js",
+    "tg-setup": "node tools/tg-setup.js"
   },
   "license": "UNLICENSED",
   "private": true,

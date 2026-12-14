@@ -158,6 +158,12 @@ node tools/verify-rate.js 20 10 both   # هر دو سرویس
 node tools/bench-burst.js              # رگبار: _fire/https.request/رسیدن
 ```
 
+### پیدا کردن چت‌آیدی تلگرام
+```bash
+node tools/tg-setup.js 123456789:AAH...      # تست توکن + پیدا کردن چت‌آیدی + بلوک آمادهٔ env
+node tools/tg-setup.js --token 123:AAH --wait 90 --send
+```
+
 ### ضبط نمونهٔ استریم (برای اتصال seqno)
 ```bash
 SNIPER_CAPTURE=1 SNIPER_WALLETS=W38 ./start.sh   # یک واریز → ۳۰s صبر → ./stop.sh
