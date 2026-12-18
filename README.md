@@ -164,6 +164,7 @@ node tools/reconfig.js --seed-file /tmp/w1.seed --dest-file deploy/dest-pool.txt
 - توکن Railway (سه نوعش و خطای «سکرت وجود ندارد») + چند نمونه/چند سرور: [`docs/MULTI-INSTANCE.md`](docs/MULTI-INSTANCE.md)
 - بات تلگرام هر نمونه: [`docs/TELEGRAM.md`](docs/TELEGRAM.md)
 - دیدن زندهٔ درخواست‌ها/پاسخ‌ها در پنل (بدون HTTP Toolkit): [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) §۶
+- ولت‌های تست (۱۸ ولت، هر چهار نسخه) و آدرس‌هایشان: [`docs/TEST-WALLETS.md`](docs/TEST-WALLETS.md)
 
 ### جریان پیوستهٔ BOC (تست بار / ارسال مداوم به یک آدرس دلخواه)
 ```bash

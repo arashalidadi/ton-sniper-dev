@@ -153,9 +153,10 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         nativeSign: S.POOL.nativeSign !== false,
         sendMode: cfg.BURST.sendMode,
       });
+      //  هر ولت می‌تواند سقف استخر خودش را داشته باشد (ولت‌های تست: ۱۲۰ به‌جای ۳۴۰)
       const pool = new BocPool({
         tag: key,
-        target: poolTarget,
+        target: w.poolTarget ? Math.min(poolTarget, Number(w.poolTarget)) : poolTarget,
         builder,
         source,
         rpc,

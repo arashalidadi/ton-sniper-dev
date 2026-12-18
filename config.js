@@ -32,6 +32,8 @@ const NETWORK = MODE === 'production' ? 'mainnet' : 'testnet';
 //                 (مثلاً یک ولت خاص روی v5 هم گوش بدهد/شلیک کند).
 const ALL_VERSIONS = ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
 const WATCHED = ['v3R1', 'v3R2', 'v4R2'];
+//  نسخه‌های ولت‌های تست: هر چهار نسخه (خواستهٔ کاربر: «روی آدرس‌های نسخهٔ ۵ و ۴ و ۳»)
+const TEST_VERSIONS = ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
 
 // ─────────── ۳) ولت‌های ۲۴ کلمه‌ای تحت نظارت ───────────
 const WALLETS_24 = [
@@ -74,10 +76,33 @@ const WALLETS_24 = [
   { id: 'W37', mnemonic: 'peace mixture fringe gold father festival drink enforce follow fit reunion potato silent push magnet dash multiply oven limb height laugh diamond love awful', listen: WATCHED, fire: WATCHED },
   //  W38 — ولت تستِ برداشت (اول روی همین تست می‌کنیم: آیا برداشت درست انجام می‌شود؟)
   { id: 'W38', mnemonic: 'mirror elephant ill index slot gallery arrive visit abstract stone future panther intact vanish spider waste august upset camera talent address kiss pull always', listen: WATCHED, fire: WATCHED },
+  //  W56 — ولت تستِ ۲۴ کلمه‌ای (وکتور عمومی BIP39: abandon×23 + art) روی هر چهار نسخه
+  { id: 'W56', mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
 ];
 
-// ─────────── ۳ب) ولت‌های ۱۲ کلمه‌ای تحت نظارت ───────────
+// ─────────── ۳ج) ولت‌های تست (۱۲ کلمه‌ای) ───────────
+//  ⚠ هشدار مهم: این سیدها **عمومی** و شناخته‌شده‌اند (وکتورهای تست BIP39). هر کسی
+//  می‌تواند با همین کلمات ولت را باز کند؛ پس روی مین‌نت هرگز پول واقعی به این
+//  آدرس‌ها نفرست. فقط برای تست/تست‌نت و شبیه‌سازی.
+//  poolTarget: 120 ⇒ برای تست کافی است و حافظه/CPU را نصف می‌کند (قابل تغییر).
 const WALLETS_12 = [
+  { id: 'W39', mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W40', mnemonic: 'sell sell sell sell sell sell sell sell sell sell sell sell', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W41', mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon cactus', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W42', mnemonic: 'test test test test test test test test test test test junk', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W43', mnemonic: 'word word word word word word word word word word word word', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W44', mnemonic: 'legal winner thank year wave sausage worth useful legal winner thank yellow', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W45', mnemonic: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W46', mnemonic: 'more more more more more more more more more more more more', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W47', mnemonic: 'noble noble noble noble noble noble noble noble noble noble noble noble', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W48', mnemonic: 'blue blue blue blue blue blue blue blue blue blue blue blue', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W49', mnemonic: 'kick kick kick kick kick kick kick kick kick kick kick kick', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W50', mnemonic: 'yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow yellow', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W51', mnemonic: 'half half half half half half half half half half half half', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W52', mnemonic: 'escape escape escape escape escape escape escape escape escape escape escape escape', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W53', mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon cool', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W54', mnemonic: 'candy maple cake sugar pudding cream honey rich smooth crumble sweet treat', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
+  { id: 'W55', mnemonic: 'beef beef beef beef beef beef beef beef beef beef beef beef', listen: TEST_VERSIONS, fire: TEST_VERSIONS, poolTarget: 120 },
 ];
 
 // ─────────── ۴) خزانهٔ تست (فقط ابزار تست؛ در پروداکشن بی‌استفاده) ───────────
