@@ -32,8 +32,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/arashalidadi/ton-sniper-dev/
 ✓ نصب تمام شد.
 ```
 
-چه کرد: وابستگی‌ها، `.env` (توکن بات/چت/پورت/نام نمونه)، و اجرای دائمی
-(systemd اگر root بود، وگرنه `nohup` + `deploy/run-nohup.sh`).
+چه کرد: وابستگی‌ها، `.env` (توکن بات/چت/پورت/نام نمونه/`CTL_TOKEN`)، و اجرای دائمی
+(systemd اگر root بود، وگرنه `nohup` + `deploy/run-nohup.sh`). در پایان **واقعاً تست می‌کند**
+که `/healthz` جواب می‌دهد و واتچ‌تاور زنده است.
+
+هر دو پروسهٔ لازم با هم بالا می‌آیند (`deploy/serve.sh`): **پنل** (پورت `PANEL_PORT`) و
+**واتچ‌تاور**. اگر یکی بمیرد، ری‌استارت خودکار (systemd) یا `bash deploy/ctl.sh restart`
+هر دو را با هم برمی‌گرداند.
 
 ### گزینه‌ها
 
@@ -45,6 +50,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/arashalidadi/ton-sniper-dev/
 | `--port` | `8899` | پورت پنل (`$PORT` هم پشتیبانی می‌شود) |
 | `--dest` | `single` | `pool` فقط وقتی مطمئنی (مقصدهای پروداکشن) |
 | `--wallets` | همه | مثلاً `--wallets W39,W40` |
+| `--ctl-token` | تصادفی | توکن کنترل ناوگان (اجرای دوباره عوضش نمی‌کند) |
 | `--no-service` | — | فقط nohup (بدون systemd) |
 | `--dry` | — | فقط نمایش، بدون تغییر |
 
@@ -89,7 +95,8 @@ EOF
 node tools/fleet-bot.js
 ```
 
-روی هر سرور، توکن کنترل را در `.env` بگذار (`CTL_TOKEN=ctl-secret-1`) و ری‌استارت کن.
+روی هر سرور، توکن کنترل را در `.env` بگذار (`CTL_TOKEN=ctl-secret-1`) و ری‌استارت کن —
+یا از اول با `--ctl-token ctl-secret-1` نصب کن (نصب‌کننده آن را چاپ می‌کند).
 سپس در همان چت:
 
 ```
@@ -122,6 +129,7 @@ cd ~/sniper && bash deploy/ctl.sh update
 bash deploy/ctl.sh status     # همان چیزی که بات می‌گوید
 bash deploy/ctl.sh panel
 bash deploy/ctl.sh restart
+bash deploy/ctl.sh stop
 bash deploy/ctl.sh logs 100
 bash deploy/ctl.sh health     # JSON سلامت روی پورت پنل
 ```
@@ -150,3 +158,7 @@ bash deploy/ctl.sh health     # JSON سلامت روی پورت پنل
 - [ ] `/restart` → پیام `🟢 بالا آمدم` دوباره می‌آید
 - [ ] `/update` → اگر کد جدیدی نبود: «از قبل به‌روز بود»
 - [ ] `/traffic on` → در پنل جدول درخواست‌ها پر می‌شود، `/traffic off` خاموشش می‌کند
+- [ ] `bash deploy/ctl.sh status` → خطِ `پنل: PID … | روشن` را نشان می‌دهد
+
+> این مسیر در سندباکس **واقعاً تست شد**: نصب از کلون تازه، `/healthz` سالم، `/api/ctl` بدون
+> توکن ۴۰۱، و `/update` از چت ⇒ برنامه پایین آمد، `npm ci` و برگشت (PID جدید، همان commit).

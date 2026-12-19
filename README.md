@@ -314,8 +314,11 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 
 ```bash
 bash deploy/install.sh --token <BOT_TOKEN> --chat <CHAT_ID> --instance srv-1
-bash deploy/ctl.sh status | panel | restart | update | logs 50 | health
+bash deploy/ctl.sh status | panel | restart | stop | update | logs 50 | health
 ```
+
+هر نصب دو پروسه دارد و `deploy/serve.sh` هر دو را با هم بالا می‌آورد: **پنل** (`/healthz`, `/api/ctl`)
+و **واتچ‌تاور**.
 
 دستورهای بات: `/status` · `/panel` (لینک پنل) · `/restart` · `/update` (pull از گیت‌هاب) ·
 `/logs 50` · `/traffic on|off` · `/pause W38` · `/report`.

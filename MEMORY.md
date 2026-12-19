@@ -226,6 +226,13 @@ NODE_OPTIONS="--require /path/to/http-toolkit-intercept.js" \
 - ناوگان: `tools/fleet-bot.js` + `fleet.json` (`botToken`,`chatId`,`instances[{name,url,token}]`) →
   `/list /st /panel /restart /update /logs /all status|update`. یک بات، همهٔ سرورها.
 - تست آفلاین بات: `TG_API_BASE=http://127.0.0.1:<mock>` (در `tgbot.js` پشتیبانی شد؛ agent فقط برای https).
+- `deploy/serve.sh`: پنل (پس‌زمینه، `runtime/panel.pid`) + واتچ‌تاور (پیش‌زمینه) با trap برای بستن پنل.
+  **باگ کشف‌شده:** نصب اولیه فقط واتچ‌تاور را بالا می‌آورد و پنل (⇒ `/healthz` و `/api/ctl`) خاموش می‌ماند؛
+  الان nohup با `setsid` اجرا می‌شود (PID=PGID) و `ctl.sh restart/stop` با `kill -- -PID` هر دو را می‌بندد.
+- **باگ npm:** اسکریپت `package.json` به نام `install` یک lifecycle hook است ⇒ `npm ci` بی‌پایان
+  (`code 217`). اسمش `setup` شد + محافظ `npm_lifecycle_event` در `install.sh`.
+- تست‌شده end-to-end (سندباکس): نصب از کلون تازه → `.env` ۶۰۰ → پنل `PID … روشن` → `/healthz {"ok":true}`
+  → `/api/ctl` بدون توکن ۴۰۱ → `/restart` (systemd/nohup) → `/update` از چت (پایین آمد، `npm ci`، برگشت).
 - ‏Railway دیگر لازم نیست؛ نصب هیچ پیش‌نیاز اپ‌هوست ندارد.
 
 ## ۹) محدودیت‌های محیط توسعه (سندباکس Arena)

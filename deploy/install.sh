@@ -24,6 +24,7 @@
 #   --port N          پورت پنل (پیش‌فرض 8899)
 #   --dest single|pool   حالت مقصد برداشت (پیش‌فرض single = امن برای تست)
 #   --wallets W39,W40   فقط این ولت‌ها (خالی = همه)
+#   --ctl-token X       توکن کنترل برای «بات ناوگان» (پیش‌فرض: تصادفی، در .env ذخیره می‌شود)
 #   --no-service      بدون systemd (فقط nohup)
 #   --dry             فقط نشان بده چه می‌کند (بدون تغییر)
 set -euo pipefail
@@ -38,7 +39,7 @@ BRANCH_DEFAULT="arena/89d8054c-ton-sniper-dev"
 DIR="$HOME/sniper"
 REPO="$REPO_DEFAULT"
 BRANCH="$BRANCH_DEFAULT"
-TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""
+TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""
 SERVICE=1; DRY=0
 
 while [ $# -gt 0 ]; do
@@ -52,6 +53,7 @@ while [ $# -gt 0 ]; do
     --port) PORT="$2"; shift 2 ;;
     --dest) DEST="$2"; shift 2 ;;
     --wallets) WALLETS="$2"; shift 2 ;;
+    --ctl-token) CTL="$2"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
     --dry) DRY=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
@@ -65,6 +67,14 @@ run()  { if [ "$DRY" = "1" ]; then echo "   [dry] $*"; else eval "$@"; fi; }
 die()  { echo "✗ $*" >&2; exit 1; }
 
 [ -n "$INSTANCE" ] || INSTANCE="$(hostname 2>/dev/null || echo srv)-$(date +%m%d)"
+#  توکن کنترل (برای «بات ناوگان») — اجرای دوباره آن را عوض نمی‌کند
+ENV_FILE_PRE="$DIR/.env"
+if [ -z "$CTL" ] && [ -f "$ENV_FILE_PRE" ]; then
+  CTL="$(grep -E '^CTL_TOKEN=' "$ENV_FILE_PRE" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+fi
+if [ -z "$CTL" ]; then
+  CTL="$(node -e "process.stdout.write(require('crypto').randomBytes(12).toString('hex'))" 2>/dev/null || echo "ctl-$(date +%s)")"
+fi
 
 say "═"$(printf '═%.0s' $(seq 1 62))
 say " نصب ton-sniper روی این سرور"
@@ -115,6 +125,7 @@ else
     [ -n "$CHAT" ] && echo "TG_CHAT_ID=$CHAT"
     echo "TG_POLL=1"
     echo "PANEL_PORT=$PORT"
+    echo "CTL_TOKEN=$CTL"
     echo "PANEL_TOKEN=$(node -e "try{process.stdout.write(require('$DIR/config').PANEL.token)}catch(e){process.stdout.write('change-me')}")"
     echo "SNIPER_DEST_MODE=$DEST"
     [ -n "$WALLETS" ] && echo "SNIPER_WALLETS=$WALLETS"
@@ -194,6 +205,7 @@ PTOKEN="$(cd "$DIR" 2>/dev/null && node -e "try{process.stdout.write(require('./
 say "  پنل:   http://$IP:$PORT/?token=$PTOKEN"
 say "  سلامت: http://$IP:$PORT/healthz"
 say "  لاگ:   tail -f $DIR/logs/stdout.log"
+say "  کنترل ناوگان (نیاز به بازکردن پورت از بیرون): CTL_TOKEN=$CTL"
 
 step "کنترل از تلگرام"
 if [ -n "$TOKEN" ] && [ -n "$CHAT" ]; then
