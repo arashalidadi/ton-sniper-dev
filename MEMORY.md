@@ -256,7 +256,11 @@ NODE_OPTIONS="--require /path/to/http-toolkit-intercept.js" \
 - `/api/diag` از قبل وجود داشت (توکن پنل)؛ حالا `x-ctl-token` را هم می‌پذیرد و
   `/api/diag.txt` (متن کامل ماسک‌شده) اضافه شد.
 - CI: `.github/workflows/ci.yml` = selftest (18/20/22) + syntax + **docker build/run/healthz** +
-  ۰-ولت + ۴۰۱ بودن `/api/ctl`.
+  ۰-ولت + ۴۰۱ بودن `/api/ctl`. **نتیجهٔ واقعی روی GitHub: همه سبز** (`e32b9e6`) — یعنی مسیر
+  دیپلوی Docker/Railway از داخل CI هم ثابت شد.
+- `.github/workflows/railway.yml` (از قبل بود): بدون `RAILWAY_TOKEN` هر push **قرمز** می‌شد
+  (شکست‌های واقعی CI را می‌پوشاند) ⇒ حالا فقط notice می‌دهد و رد می‌شود.
+- تست ۰-ولت در CI باید *داخل ایمیج* اجرا شود (job بیرونی `npm ci` ندارد).
 
 ## ۸ه) دیده‌بانی و عیب‌یابی از راه دور
 
