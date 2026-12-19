@@ -28,19 +28,26 @@ jobs:
         with:
           node-version: 22
 
+      #  اگر توکن ست نشده باشد، این workflow «قرمز» نمی‌شود؛ فقط رد می‌شود.
+      #  (قبلاً هر push با شکست مواجه می‌شد و شکست‌های واقعی CI را گم می‌کرد.)
       - name: بررسی وجود توکن
+        id: tok
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: |
           if [ -z "${RAILWAY_TOKEN:-}" ]; then
-            echo "::error::secret RAILWAY_TOKEN تنظیم نشده — Settings → Secrets → Actions"
-            exit 1
+            echo "::notice::RAILWAY_TOKEN ست نشده — دیپلوی Railway رد شد (اختیاری)"
+            echo "present=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: نصب Railway CLI
+        if: steps.tok.outputs.present == '1'
         run: npm i -g @railway/cli
 
       - name: دیپلوی
+        if: steps.tok.outputs.present == '1'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           SVC: ${{ vars.RAILWAY_SERVICE || 'ton-sniper' }}

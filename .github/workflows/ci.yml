@@ -80,10 +80,12 @@ jobs:
           echo '── logs ──'; docker logs sniper-ci | tail -40
           docker rm -f sniper-ci >/dev/null
           [ "${ok:-0}" = "1" ] || { echo "✗ healthz پاسخ نداد"; exit 1; }
+      #  داخل همان ایمیج تست می‌شود (وابستگی‌ها فقط داخل ایمیج نصب شده‌اند)
       - name: پنل باید با «۰ ولت» هم بالا بیاید (باگ TDZ/دیپلوی بدون config)
         run: |
           set -e
-          timeout 12 node tools/panel.js > /tmp/panel0.log 2>&1 || true
+          docker run --rm ton-sniper:ci bash -c \
+            'node tools/prepare-config.js && timeout 12 node tools/panel.js' > /tmp/panel0.log 2>&1 || true
           grep -q 'ولت شناخته شد' /tmp/panel0.log || { echo '✗ پنل با ۰ ولت بالا نیامد'; cat /tmp/panel0.log; exit 1; }
           if grep -q 'ReferenceError\|Cannot access' /tmp/panel0.log; then echo '✗ ReferenceError در پنل'; cat /tmp/panel0.log; exit 1; fi
           echo "✓ پنل با ۰ ولت سالم بالا آمد"
