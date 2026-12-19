@@ -421,6 +421,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (a === 'off') { try { require('fs').unlinkSync(flagPath); } catch (e) {} return '🔒 پنجرهٔ زنده خاموش شد'; }
     return 'استفاده: /traffic on | off';
   });
+  tg.onCommand('diag', async () => {
+    const out = await ctlRun('bundle', '250', 40000);
+    const file = String(out).trim().split('\n').pop().trim();
+    if (!file.endsWith('.txt')) return '⚠️ ساخت بسته نشد: ' + String(out).slice(0, 300);
+    const r = await tg.sendDocument(file, `🩺 عیب‌یابی ${tgCfg.instanceId || ''} — ${new Date().toISOString()}`).catch(() => ({ ok: false }));
+    if (r && r.ok) return `📎 بستهٔ عیب‌یابی ارسال شد (${file.split('/').pop()})\nسکرت‌ها ماسک شده‌اند.`;
+    return `⚠️ فایل ساخته شد ولی ارسال نشد:\n${file}`;
+  });
   tg.onCommand('help', () => [
     'دستورها:',
     '/status — وضعیت کامل',
@@ -428,6 +436,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     '/restart — ری‌استارت سرویس',
     '/update — آپدیت از گیت‌هاب + ری‌استارت',
     '/logs 50 — خطوط آخر لاگ',
+    '/diag — فایل عیب‌یابی کامل (ماسک‌شده) در همین چت',
     '/traffic on|off — پنجرهٔ زندهٔ درخواست‌ها',
     '/pause W38 · /resume W38 — توقف/ادامهٔ یک ولت',
     '/report — گزارش رقیب',
@@ -507,6 +516,11 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   }
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+
+  //  نگه‌دارندهٔ حلقهٔ رویداد: تمام تایمرهای داخلی unref هستند؛ اگر همهٔ سوکت‌ها قطع شوند
+  //  (فیلتر شبکه، بلاک‌شدن پورت، قطع کامل اینترنت) پروسه می‌توانست «بی‌صدا با کد ۰» خارج شود.
+  //  یک تایمر ارجاع‌دار سبک (بدون هیچ کار) این را غیرممکن می‌کند — هزینه: صفر.
+  setInterval(() => {}, 30000);
 })().catch((e) => {
   console.error('[FATAL]', e);
   process.exit(1);

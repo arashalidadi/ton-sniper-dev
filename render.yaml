@@ -1,0 +1,28 @@
+# render.yaml — Blueprint رندر (New → Blueprint → همین ریپو)
+#  نکتهٔ واقعی: پلن رایگان Render بعد از ۱۵ دقیقه بی‌کاری می‌خوابد و دیسک دائمی ندارد؛
+#  برای ۲۴/۷ یا پلن پولی بگذار یا از Fly/Koyeb/Oracle استفاده کن.
+services:
+  - type: web
+    name: ton-sniper
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter            # free | starter
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: 8899
+      - key: SNIPER_INSTANCE
+        value: render-1
+      - key: SNIPER_DEST_MODE
+        value: single
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=512
+      - key: TG_BOT_TOKEN
+        sync: false          # در داشبورد وارد کن
+      - key: TG_CHAT_ID
+        sync: false
+      - key: CTL_TOKEN
+        sync: false
+      - key: SNIPER_CONFIG_B64
+        sync: false

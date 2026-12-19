@@ -1,0 +1,18 @@
+# nixpacks.toml — برای پلتفرم‌هایی که از Nixpacks استفاده می‌کنند (Railway بدون Docker، Coolify، …)
+#  بدون این فایل، Nixpacks فقط `node src/watchtower.js` را اجرا می‌کند و پنل بالا نمی‌آید.
+providers = ["node"]
+
+[variables]
+NODE_ENV = "production"
+
+[phases.setup]
+nixPkgs = ["nodejs_20", "bash", "git"]
+
+[phases.install]
+cmds = ["npm ci --omit=dev --no-audit --no-fund"]
+
+[phases.build]
+cmds = ["node tools/prepare-config.js --check || node tools/prepare-config.js || true"]
+
+[start]
+cmd = "bash deploy/serve.sh"

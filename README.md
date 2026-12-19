@@ -308,6 +308,35 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 خروجی نمونه: `_fire=0.96ms | https.request=1.23ms | نوشتن روی سوکت=1.45ms | رسیدن به provider=21ms`
 (فاصلهٔ نوشتن تا رسیدن = شبکه/TLS؛ در پروداکشن با سوکتِ گرم، فقط RTT می‌ماند.)
 
+## نصب روی هر محیطی (یک ریپو، چند درب)
+
+| محیط | روش |
+|---|---|
+| VPS/Linux | `bash deploy/install.sh --token … --chat …` |
+| Docker | `docker compose up -d` |
+| Railway | Deploy from GitHub → `railway.json` (Dockerfile) |
+| Railway (Nixpacks) | `nixpacks.toml` |
+| Render | `render.yaml` (Blueprint) |
+| Fly.io | `fly.toml` (`fly launch` / `fly deploy`) |
+| Koyeb / Zeabur / Coolify / Cloud Run | `Dockerfile` + پورت `$PORT` + health `/healthz` |
+| Heroku-مانند | `Procfile` |
+| Vercel/Netlify | ❌ سرورلس؛ سوکت دائمی ندارد |
+
+`config.js` سکرت است و در گیت نیست؛ برای پلتفرم‌ها از `SNIPER_CONFIG_B64` استفاده کن
+(`node tools/prepare-config.js --print-b64`). بدون آن، برنامه با «۰ ولت» بالا می‌آید
+(پنل و `/healthz` سالم، شلیک نه).
+
+📄 [docs/DEPLOY-MATRIX.md](docs/DEPLOY-MATRIX.md) · [docs/INSTALL-ANY-SERVER.md](docs/INSTALL-ANY-SERVER.md)
+
+## دیده‌بانی از راه دور (بدون SSH)
+
+- `/diag` در تلگرام ⇒ فایل کامل وضعیت سرور (سکرت‌ها ماسک‌شده) در همان چت
+- `bash deploy/ctl.sh bundle` ⇒ `runtime/diag-*.txt`
+- `GET /api/diag` (JSON) و `/api/diag.txt` (متن) با `x-ctl-token`
+- CI گیت‌هاب: selftest روی نود ۱۸/۲۰/۲۲ + **ساخت و اجرای واقعی Docker + `/healthz`**
+
+📄 [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) · [docs/RESOURCE-BUDGET.md](docs/RESOURCE-BUDGET.md)
+
 ## نصب روی هر سرور + کنترل کامل از تلگرام
 
 یک دستور، بعد همه‌چیز از تلگرام (بدون SSH):

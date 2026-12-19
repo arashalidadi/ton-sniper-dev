@@ -211,6 +211,31 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     ok(/status\|panel\|restart\|update\|logs/.test(ctlSrc) || ctlSrc.includes('update)'),
       'ctl.sh: دستورهای status/panel/restart/update/logs پوشش داده شده‌اند');
 
+    //  نصب روی پلتفرم‌ها: prepare-config باید بدون config.js کار کند و سکرت را از env بسازد
+    {
+      const { execFileSync } = require('child_process');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'));
+      fs.copyFileSync(path.join(__dirname, '..', 'config.example.js'), path.join(dir, 'config.example.js'));
+      fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+      fs.copyFileSync(path.join(__dirname, 'prepare-config.js'), path.join(dir, 'tools', 'prepare-config.js'));
+      const run = (env) => execFileSync(process.execPath, [path.join(dir, 'tools', 'prepare-config.js')],
+        { env: { ...process.env, SNIPER_CONFIG_PATH: path.join(dir, 'config.js'), ...env }, encoding: 'utf8' });
+      run({});
+      const made = fs.readFileSync(path.join(dir, 'config.js'), 'utf8');
+      ok(made.includes('module.exports') && !made.includes("id: 'W1'") && made.includes('WALLETS_24'),
+        'prepare-config: از نمونه می‌سازد و ولتِ نمونه را حذف می‌کند');
+      //  چرخهٔ b64: فایل را فشرده می‌کند و از env بازمی‌سازد
+      const b64 = execFileSync(process.execPath, [path.join(__dirname, 'prepare-config.js'), '--print-b64'], { encoding: 'utf8' });
+      const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg2-'));
+      fs.mkdirSync(path.join(dir2, 'tools'), { recursive: true });
+      fs.copyFileSync(path.join(__dirname, 'prepare-config.js'), path.join(dir2, 'tools', 'prepare-config.js'));
+      execFileSync(process.execPath, [path.join(dir2, 'tools', 'prepare-config.js')],
+        { env: { ...process.env, SNIPER_CONFIG_PATH: path.join(dir2, 'config.js'), SNIPER_CONFIG_B64: b64 }, encoding: 'utf8' });
+      ok(fs.readFileSync(path.join(dir2, 'config.js'), 'utf8').includes('module.exports'),
+        'prepare-config: SNIPER_CONFIG_B64 (gzip+base64) را بازسازی می‌کند');
+      try { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir2, { recursive: true, force: true }); } catch (e) {}
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),

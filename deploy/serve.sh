@@ -14,6 +14,11 @@ ROOT="$(pwd)"
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 mkdir -p runtime logs
 
+# ── config.js (سکرت است و در گیت نیست) ──
+#  اگر نبود: از SNIPER_CONFIG_B64 / SNIPER_CONFIG_JSON ساخته می‌شود، وگرنه از config.example.js
+#  (با صفر ولت) تا پنل/سلامت بالا بیاید. بدون این خط، هر دیپلوی از گیت‌هاب می‌افتد.
+node "$ROOT/tools/prepare-config.js" || { echo "[serve] ✗ config.js آماده نشد — متوقف"; exit 3; }
+
 PANEL_PID_FILE="$ROOT/runtime/panel.pid"
 
 cleanup() {

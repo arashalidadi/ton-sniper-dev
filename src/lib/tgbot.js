@@ -126,6 +126,42 @@ class TgBot {
   }
 
   /** پلینگ دستورهای ورودی */
+  /**
+   *  فرستادن فایل در چت (multipart/form-data) — برای /diag و بستهٔ عیب‌یابی.
+   *  بدون وابستگی: بدنه دستی ساخته می‌شود.
+   *  @returns {Promise<{ok:boolean}>}
+   */
+  sendDocument(filePath, caption = '') {
+    return new Promise((resolve) => {
+      let buf;
+      try { buf = require('fs').readFileSync(filePath); } catch (e) { return resolve({ ok: false, error: 'file' }); }
+      if (buf.length > 45 * 1024 * 1024) return resolve({ ok: false, error: 'too-big' });
+      const boundary = '----tgbot' + Math.random().toString(16).slice(2);
+      const name = require('path').basename(filePath);
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${this.chatId}\r\n` +
+        (caption ? `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}\r\n` : '') +
+        `--${boundary}\r\nContent-Disposition: form-data; name="document"; filename="${name}"\r\n` +
+        'Content-Type: text/plain; charset=utf-8\r\n\r\n');
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+      const body = Buffer.concat([head, buf, tail]);
+      const u = new URL(`${this.apiBase}/bot${this.botToken}/sendDocument`);
+      const isHttp = u.protocol === 'http:';
+      const lib = isHttp ? require('http') : https;
+      const req = lib.request({
+        hostname: u.hostname, port: u.port || (isHttp ? 80 : 443), path: u.pathname, method: 'POST',
+        agent: isHttp ? undefined : this.agent, timeout: 30000,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length },
+      }, (res) => {
+        let d = ''; res.on('data', (c) => { d += c; });
+        res.on('end', () => { let j = {}; try { j = JSON.parse(d); } catch (e) {} resolve({ ok: !!j.ok, status: res.statusCode }); });
+      });
+      req.on('error', () => resolve({ ok: false, error: 'net' }));
+      req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ ok: false, error: 'timeout' }); });
+      req.end(body);
+    });
+  }
+
   async _poll() {
     if (!this.enabled || this._stopped) return;
     const r = await this._post('getUpdates', { offset: this._offset, timeout: 1, limit: 10 });

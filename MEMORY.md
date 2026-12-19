@@ -236,6 +236,46 @@ NODE_OPTIONS="--require /path/to/http-toolkit-intercept.js" \
   → اجرای دوبارهٔ نصب: کد جدید گرفته شد، `CTL_TOKEN` حفظ شد و **خودش ری‌استارت کرد** (وگرنه کد قدیمی می‌ماند).
 - ‏Railway دیگر لازم نیست؛ نصب هیچ پیش‌نیاز اپ‌هوست ندارد.
 
+
+## ۸د) درب‌های نصب (DEPLOY MATRIX) — یک ریپو، همه‌جا
+
+- **علت شکست اولین دیپلوی Railway:** `config.js` در گیت نیست (سکرت) ⇒ در کلون تازه
+  `Cannot find module '../config'`. حل: `tools/prepare-config.js`
+  (ترتیب: موجود → `SNIPER_CONFIG_B64` (gzip+base64) → `SNIPER_CONFIG_JSON` → کپی `config.example.js`
+  با حذف ولت‌های نمونه ⇒ بالا آمدن با **۰ ولت**). خودکار در `serve.sh`، `railway-entry.sh`، `prestart`.
+- `prepare-config --print-b64` ≈ ۲۴–۲۵KB برای کانفیگ ۴۳KB (زیر سقف ۳۲KB متغیرهای پلتفرم).
+- فایل‌های درب: `Dockerfile` (کاربر non-root، HEALTHCHECK با fetch، CMD=railway-entry)،
+  `docker-compose.yml` (volume برای config/logs/runtime، سقف 0.9CPU/768MB)، `railway.json`،
+  `render.yaml`، `fly.toml`، `nixpacks.toml`، `Procfile`، `.env.example`.
+- `npm start` = `bash deploy/serve.sh` (قبلاً فقط watchtower ⇒ پنل خاموش). `prestart` = prepare-config.
+- **باگ TDZ پنل:** با «۰ ولت» حلقهٔ IIFE هیچ `await`ی ندارد ⇒ `balances.version` قبل از
+  `const balances` و `polling` قبل از `let polling` ⇒ ReferenceError و کرش پنل. رفع:
+  تعریف `balances` بالاتر + `setImmediate(() => pollTick())`. یک تست CI هم برای همین اضافه شد.
+- **باگ خروج بی‌صدا:** همهٔ تایمرها `.unref()` بودند؛ اگر همهٔ سوکت‌ها قطع می‌شدند پروسه با کد ۰
+  خارج می‌شد. رفع: `setInterval(() => {}, 30000)` ارجاع‌دار.
+- `/api/diag` از قبل وجود داشت (توکن پنل)؛ حالا `x-ctl-token` را هم می‌پذیرد و
+  `/api/diag.txt` (متن کامل ماسک‌شده) اضافه شد.
+- CI: `.github/workflows/ci.yml` = selftest (18/20/22) + syntax + **docker build/run/healthz** +
+  ۰-ولت + ۴۰۱ بودن `/api/ctl`.
+
+## ۸ه) دیده‌بانی و عیب‌یابی از راه دور
+
+- `tools/diag-bundle.js` → `runtime/diag-*.txt`: هویت/پلتفرم/نسخه‌ها، منابع، `ctl status`،
+  `/healthz`، `status.json`، شکل config (بدون مقدار)، env ماسک‌شده، لاگ‌ها، خطوط خطا، نمونهٔ WS.
+- ماسک: `***BOT_TOKEN***`، `***HEX64***`، `token=***`، `TOKEN|KEY|SECRET…=***`، خطوط «mnemonic/سید».
+  عمداً فقط خطوط حاوی کلمهٔ سید ماسک می‌شوند (نسخهٔ اول همهٔ جمله‌های ۱۲+ کلمه‌ای را نابود می‌کرد).
+- تلگرام: `/diag` → `sendDocument` (multipart دستی در `tgbot.js`) + fallback متنی؛
+  ناوگان: `/diag <name>` از `/api/diag.txt` (۲ تکه تا سقف ۴۰۹۶ کاراکتر).
+- اندازه‌گیری واقعی (سندباکس): ۱ ولت → peak 102MB / heap 20MB / ~6٪ یک هسته؛
+  ۵۶ ولت (۱۸۶ استخر) → peak 131MB / heap 34MB / ~۵۰٪ یک هسته **فقط در گرم‌کردن استخر**.
+  جزئیات و جدول تنظیم: `docs/RESOURCE-BUDGET.md`.
+
+## ۸و) پخش‌سازی منابع (خلاصهٔ کد)
+
+`src/lib/pool.js`: یک BOC در هر چرخه + `setImmediate` بین ساخت‌ها، پمپ ۳۰۰ms با جیتر ±۱۵٪
+هنگام پر شدن و ~۵۵s وقتی پر است، جیتر شروع هر استخر، عقب‌نشینی تصاعدی روی خطا (سقف ۳۰s)،
+خواندن seqno فقط در پمپ. بدون worker_threads — روی ۰.۵ هسته هم امن است.
+
 ## ۹) محدودیت‌های محیط توسعه (سندباکس Arena)
 
 - دسترسی شبکه فقط به GitHub/npm/PyPI؛ **TON در دسترس نیست** (`code=1006`).

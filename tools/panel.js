@@ -75,6 +75,12 @@ const INTERESTING = new Set([
   'withdraw-failed', 'withdraw-build-error', 'withdraw-retry-armed',
 ]);
 
+// ---------- پولینگ موجودی (با مکث در لحظهٔ انفجار) ----------
+//  ⚠ این تعریف باید *قبل* از IIFE پایین باشد: با «۰ ولت» (دیپلوی بدون config واقعی)
+//  حلقه هیچ await ندارد و اجرا به‌صورت همگام به balances.version می‌رسد؛ اگر بعد تعریف شود
+//  ReferenceError (TDZ) می‌دهد و پنل کرش می‌کند.
+const balances = { version: 0, ts: 0, byAddr: {} }; // byAddr[friendly] = {ton, jettons:[], nfts:[], at}
+
 // ---------- آدرس‌های ولت‌ها (محاسبهٔ محلی — بدون هیچ تماس شبکه‌ای) ----------
 const walletsView = []; // [{id, words, listen, fire, versions: {v3R2: {friendly, raw}}}]
 (async () => {
@@ -91,11 +97,11 @@ const walletsView = []; // [{id, words, listen, fire, versions: {v3R2: {friendly
   console.log(`پنل: ${walletsView.length} ولت شناخته شد — ` +
     (BAL.off ? 'پولینگ موجودی خاموش است (PANEL.balanceRefreshSec=0)' : `پولینگ موجودی هر ${BAL.refreshSec}s در ${BAL.slices} نوبت`));
   balances.version = 0; // شروع پولینگ
-  await pollTick();
+  //  ⚠ pollTick را همگام صدا نمی‌زنیم: با «۰ ولت» هیچ await‌ای قبلش نبود و متغیرهای
+  //  پایین‌ترِ فایل (let polling/pollCursor) هنوز مقدار نگرفته‌اند → ReferenceError/TDZ.
+  setImmediate(() => { pollTick().catch(() => {}); });
 })();
 
-// ---------- پولینگ موجودی (با مکث در لحظهٔ انفجار) ----------
-const balances = { version: 0, ts: 0, byAddr: {} }; // byAddr[friendly] = {ton, jettons:[], nfts:[], at}
 let pollCursor = 0;
 let polling = false;
 
@@ -639,6 +645,12 @@ tick(); setInterval(tick, 2000);
 
 // ---------- احراز هویت ----------
 const TOKEN = String(PANEL.token || '');
+/** توکن کنترل از راه دور (بات ناوگان) — هدر x-ctl-token */
+function ctlAuthed(req) {
+  const t = (cfg.PANEL && cfg.PANEL.ctlToken) || '';
+  return !!t && String(req.headers['x-ctl-token'] || '') === t;
+}
+
 function authed(req) {
   if (!TOKEN) return true; // توکن خالی => فقط localhost پیشنهاد می‌شود
   const url = new URL(req.url, 'http://x');
@@ -847,9 +859,21 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/diag') {
-    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    //  هم توکن پنل (مرورگر) و هم توکن کنترل (بات ناوگان) پذیرفته می‌شود
+    if (!authed(req) && !ctlAuthed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(diagPayload()));
+    return;
+  }
+  //  متن کاملِ «همه‌چیز» (ماسک‌شده) برای توسعه‌دهنده — همان چیزی که /diag در تلگرام می‌فرستد
+  if (url.pathname === '/api/diag.txt') {
+    if (!authed(req) && !ctlAuthed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    require('child_process').execFile('node', ['tools/diag-bundle.js', '--print', '--lines', '250'],
+      { cwd: path.join(__dirname, '..'), timeout: 40000, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout) => {
+        res.writeHead(err ? 500 : 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(stdout || 'diag failed');
+      });
     return;
   }
 

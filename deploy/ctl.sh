@@ -6,6 +6,7 @@
 #   bash deploy/ctl.sh restart       ری‌استارت (systemd یا nohup)
 #   bash deploy/ctl.sh update        git pull + npm ci + restart
 #   bash deploy/ctl.sh logs [N]      N خط آخر لاگ (پیش‌فرض ۴۰)
+#   bash deploy/ctl.sh bundle [N]    فایل عیب‌یابی (ماسک‌شده) در runtime/diag-*.txt
 #   bash deploy/ctl.sh stop          توقف کامل (پنل + واتچ‌تاور)
 #   bash deploy/ctl.sh health        خروجی /healthz روی پورت پنل
 #
@@ -90,6 +91,16 @@ do_stop() {
   fi
 }
 
+do_bundle() {
+  #  یک فایل متنی «همه‌چیز» برای عیب‌یابی از راه دور (سکرت‌ها ماسک می‌شوند)
+  if [ -f tools/diag-bundle.js ]; then
+    local f; f="$(node tools/diag-bundle.js --lines "${1:-400}" 2>/dev/null | tail -1)"
+    if [ -n "$f" ] && [ -f "$f" ]; then echo "$f"; else echo "✗ ساخت بستهٔ عیب‌یابی نشد"; return 1; fi
+  else
+    echo "✗ tools/diag-bundle.js نیست — این نسخه قدیمی است (bash deploy/ctl.sh update)"; return 1
+  fi
+}
+
 do_restart() {
   if [ "$UNIT_EXISTS" = "1" ]; then
     if systemctl restart ton-sniper 2>/dev/null || sudo -n systemctl restart ton-sniper 2>/dev/null; then
@@ -155,8 +166,9 @@ case "$ACTION" in
   panel) do_panel ;;
   restart) do_restart ;;
   stop) do_stop ;;
+  bundle|diag) do_bundle "$ARG" ;;
   update) do_update ;;
   logs) do_logs "$ARG" ;;
   health) do_health ;;
-  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|stop|update|logs|health)"; exit 2 ;;
+  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|stop|update|logs|health|bundle)"; exit 2 ;;
 esac

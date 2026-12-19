@@ -19,6 +19,9 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p logs runtime/cmd
 
+# config.js در گیت نیست (سکرت) — از env یا نمونه ساخته می‌شود
+node tools/prepare-config.js || { echo "[entry] ✗ config.js آماده نشد"; exit 3; }
+
 MODE="${RUN_MODE:-watchtower}"
 
 if [ "$MODE" = "stream" ]; then

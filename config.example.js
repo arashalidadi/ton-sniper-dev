@@ -168,7 +168,17 @@ const STABILITY = {
 //  (توکن دلخواه خودتان — مثل رمز). روی 127.0.0.1 بگذارید اگر فقط SSH tunnel می‌خواهید.
 //  balanceRefreshSec/balanceSlices/balanceKeys = پولینگ موجودی جتون/NFT خود پنل است
 //  (نه برنامهٔ اصلی) و در لحظهٔ انفجارِ برنامهٔ اصلی خودکار مکث می‌کند.
-const PANEL = { host: '0.0.0.0', port: 8899, token: '«یک توکن دلخواه بگذارید»', balanceRefreshSec: 15, balanceSlices: 3, balanceKeys: [] };
+//  پورت/توکن از env هم قابل override است (لازم برای Railway/Render/Fly و نصب چندنمونه‌ای):
+//    PANEL_PORT / PORT → پورت پنل،  PANEL_TOKEN → توکن لینک،  CTL_TOKEN → توکن کنترل ناوگان (/api/ctl)
+const PANEL = {
+  host: '0.0.0.0',
+  port: Number(process.env.PANEL_PORT || process.env.PORT || 8899),
+  token: process.env.PANEL_TOKEN || '«یک توکن دلخواه بگذارید»',
+  ctlToken: process.env.CTL_TOKEN || '',
+  balanceRefreshSec: 15,
+  balanceSlices: 3,
+  balanceKeys: [],
+};
 
 // ─────────── ۱۱پ) بات تلگرام هر نمونه (پرامپت §۴.۲) ───────────
 //  هر اجرا (instance) یک بات و یک چت جدا دارد تا چند سرور پیام‌هایشان قاطی نشود.

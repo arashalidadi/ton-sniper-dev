@@ -1,0 +1,100 @@
+# .github/workflows/ci.yml — دروازهٔ کیفیت روی هر push/PR
+#
+# سه کار می‌کند:
+#   ۱) selftest روی سه نسخهٔ نود (۱۸/۲۰/۲۲) — سریع، بدون شبکه
+#   ۲) بررسی سینتکس همهٔ اسکریپت‌های bash و JS
+#   ۳) ساخت واقعی ایمیج Docker + اجرای کانتینر و پرسیدن /healthz
+#      ⇒ اگر دیپلوی Railway/Render/Fly بشکند، همین‌جا قبل از دیپلوی معلوم می‌شود.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: selftest (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # config.js در گیت نیست: از نمونه ساخته می‌شود (صفر ولت) — همان مسیر دیپلوی پلتفرم‌ها
+      - run: node tools/prepare-config.js
+      - run: node tools/selftest.js
+      - name: diag-bundle (بدون سکرت) باید کار کند
+        run: node tools/diag-bundle.js --print --lines 20 | head -20
+
+  syntax:
+    name: syntax (bash + js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: bash -n روی همهٔ اسکریپت‌ها
+        run: |
+          set -e
+          for f in $(git ls-files '*.sh' 'deploy/*.sh' 2>/dev/null | sort -u); do
+            echo "→ $f"; bash -n "$f"
+          done
+      - name: node --check روی همهٔ فایل‌های JS
+        run: |
+          set -e
+          for f in $(git ls-files '*.js' | grep -v '^config.js$'); do node --check "$f"; done
+      - name: shellcheck (اختیاری، خطا نمی‌گیرد)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck || true
+          shellcheck -S error deploy/*.sh || true
+
+  docker:
+    name: docker build + /healthz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ساخت ایمیج
+        run: docker build -t ton-sniper:ci .
+      - name: اجرا با «صفر ولت» (بدون config.js) و پرسیدن healthz
+        run: |
+          set -e
+          docker run -d --name sniper-ci -p 8899:8899 \
+            -e PORT=8899 -e SNIPER_INSTANCE=ci -e SNIPER_MODE=dev ton-sniper:ci
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8899/healthz; then echo; echo "✓ healthz answered"; ok=1; break; fi
+            sleep 2
+          done
+          echo '── logs ──'; docker logs sniper-ci | tail -40
+          docker rm -f sniper-ci >/dev/null
+          [ "${ok:-0}" = "1" ] || { echo "✗ healthz پاسخ نداد"; exit 1; }
+      - name: پنل باید با «۰ ولت» هم بالا بیاید (باگ TDZ/دیپلوی بدون config)
+        run: |
+          set -e
+          timeout 12 node tools/panel.js > /tmp/panel0.log 2>&1 || true
+          grep -q 'ولت شناخته شد' /tmp/panel0.log || { echo '✗ پنل با ۰ ولت بالا نیامد'; cat /tmp/panel0.log; exit 1; }
+          if grep -q 'ReferenceError\|Cannot access' /tmp/panel0.log; then echo '✗ ReferenceError در پنل'; cat /tmp/panel0.log; exit 1; fi
+          echo "✓ پنل با ۰ ولت سالم بالا آمد"
+      - name: /api/ctl باید بدون توکن ۴۰۱ بدهد
+        run: |
+          docker run -d --name sniper-ctl -p 8898:8899 -e PORT=8899 -e CTL_TOKEN=ci-secret ton-sniper:ci
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8898/healthz >/dev/null 2>&1 && break; sleep 2; done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+            -d '{"action":"status"}' http://127.0.0.1:8898/api/ctl)
+          code_ok=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+            -H 'x-ctl-token: ci-secret' -d '{"action":"panel"}' http://127.0.0.1:8898/api/ctl)
+          docker rm -f sniper-ctl >/dev/null
+          echo "بدون توکن: $code | با توکن: $code_ok"
+          [ "$code" = "401" ] && [ "$code_ok" = "200" ]

@@ -29,6 +29,7 @@
  *   /restart <name>  ری‌استارت
  *   /update <name>   آپدیت از گیت‌هاب + ری‌استارت
  *   /logs <name> [n]
+*   /diag <name>     بستهٔ عیب‌یابی کامل (ماسک‌شده)
  *   /all status      وضعیت همه (یک‌جا)
  */
 'use strict';
@@ -100,6 +101,26 @@ function ctl(inst, action, arg) {
 
 const find = (name) => INSTANCES.find((i) => i.name.toLowerCase() === String(name || '').toLowerCase());
 
+/** متن بستهٔ عیب‌یابی یک نمونه (panel: GET /api/diag) */
+function fetchDiag(inst) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL(inst.url.replace(/\/+$/, '') + '/api/diag.txt'); } catch (e) { return resolve({ ok: false, error: 'url نامعتبر' }); }
+    const lib = u.protocol === 'http:' ? http : https;
+    const req = lib.request({
+      hostname: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443), path: u.pathname,
+      method: 'GET', timeout: 45000, headers: { 'x-ctl-token': inst.token || '' },
+    }, (res) => {
+      let d = '';
+      res.on('data', (c) => { d += c; });
+      res.on('end', () => resolve({ ok: res.statusCode === 200, text: d }));
+    });
+    req.on('error', (e) => resolve({ ok: false, error: String(e.code || e.message || e) }));
+    req.on('timeout', () => { try { req.destroy(); } catch (e) {} resolve({ ok: false, error: 'timeout' }); });
+    req.end();
+  });
+}
+
 async function handle(text) {
   const [cmdRaw, ...rest] = text.trim().split(/\s+/);
   const cmd = cmdRaw.replace(/^\//, '').split('@')[0].toLowerCase();
@@ -132,6 +153,16 @@ async function handle(text) {
   if (cmd === 'panel') { const r = await ctl(inst, 'panel'); return `🖥 ${inst.name}\n${r.out || r.error || ''}`; }
   if (cmd === 'restart') { const r = await ctl(inst, 'restart'); return `🔁 ${inst.name}: ${r.note || r.out || r.error || 'ok'}`; }
   if (cmd === 'update') { const r = await ctl(inst, 'update'); return `⬆️ ${inst.name}: ${r.note || r.out || r.error || 'ok'}`; }
+  if (cmd === 'diag') {
+    const r = await fetchDiag(inst);
+    if (!r.ok) return `⚠️ ${inst.name}: ${r.error || 'پاسخ نداد'}`;
+    //  تلگرام سقف ۴۰۹۶ کاراکتر دارد: حداکثر ۳ تکه از بخش‌های مهم
+    const text = String(r.text || '');
+    const head = text.slice(0, 3600);
+    const rest = text.slice(3600, 7200);
+    if (rest) { await say(`🩺 ${inst.name} (۲/۲)\n${rest}`); }
+    return `🩺 ${inst.name} (۱/۲)\n${head}`;
+  }
   if (cmd === 'logs') { const r = await ctl(inst, 'logs', /^\d+$/.test(a2 || '') ? a2 : '40'); return `📜 ${inst.name}\n${(r.out || '').slice(-3500)}`; }
   return 'دستور ناشناخته — /help';
 }

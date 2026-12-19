@@ -1,0 +1,48 @@
+# docker-compose.yml — نصب روی هر لینوکس واقعی با Docker (بدون systemd، بدون root-اجباری)
+#
+#   cp .env.example .env        # یا خودت بنویس (پایین)
+#   docker compose up -d        # بالا آمدن دائمی + ری‌استارت خودکار
+#   docker compose logs -f      # لاگ
+#
+# کانفیگ (سیدها/کلیدها) در گیت نیست: یا فایل `./config.js` را کنار همین فایل بگذار (mount می‌شود)،
+# یا در `.env` مقدار SNIPER_CONFIG_B64 بگذار (خروجی `node tools/prepare-config.js --print-b64`).
+services:
+  sniper:
+    build: .
+    image: ton-sniper:local
+    container_name: ton-sniper
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SNIPER_INSTANCE: ${SNIPER_INSTANCE:-docker-1}
+      SNIPER_DEST_MODE: ${SNIPER_DEST_MODE:-single}
+      SNIPER_WALLETS: ${SNIPER_WALLETS:-}
+      PORT: "8899"
+      PANEL_PORT: "8899"
+      NODE_OPTIONS: "--max-old-space-size=768"
+    ports:
+      - "${PANEL_PORT:-8899}:8899"
+    volumes:
+      # کانفیگ واقعی (اگر داری) — read-only؛ برنامه فقط می‌خواند
+      - ./config.js:/app/config.js:ro
+      # لاگ و وضعیت بیرون از کانتینر می‌مانند (بعد از آپدیت هم می‌مانند)
+      - ./logs:/app/logs
+      - ./runtime:/app/runtime
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8899/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    # منابع کم: سقف بگذار تا یک نمونه هرگز کل سرور را نخورد
+    deploy:
+      resources:
+        limits:
+          cpus: "0.9"
+          memory: 768M
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
