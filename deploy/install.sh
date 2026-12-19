@@ -134,6 +134,7 @@ elif [ "$SERVICE" = "1" ] && command -v systemctl >/dev/null 2>&1 && [ "$(id -u)
   UNIT=/etc/systemd/system/ton-sniper.service
   sed -e "s#WorkingDirectory=.*#WorkingDirectory=$DIR#" \
       -e "s#EnvironmentFile=.*##" \
+      -e "s#^ExecStart=.*#ExecStart=/bin/bash $DIR/deploy/serve.sh#" \
       "$DIR/deploy/sniper.service" > "$UNIT"
   grep -q '^EnvironmentFile' "$UNIT" || sed -i "/^\[Service\]/a EnvironmentFile=$ENV_FILE" "$UNIT"
   systemctl daemon-reload
@@ -150,14 +151,38 @@ if [ -f runtime/pid ] && kill -0 "\$(cat runtime/pid)" 2>/dev/null; then
   echo "already running: \$(cat runtime/pid)"; exit 0
 fi
 mkdir -p runtime logs
-nohup node src/watchtower.js >> logs/stdout.log 2>&1 &
+# setsid ⇒ PID همان PGID می‌شود؛ ctl.sh با `kill -- -PID` هم پنل و هم واتچ‌تاور را می‌بندد
+setsid nohup bash deploy/serve.sh >> logs/stdout.log 2>&1 < /dev/null &
 echo \$! > runtime/pid
-echo "started: \$(cat runtime/pid)"
+sleep 1
+echo "started: \$(cat runtime/pid) (panel+watchtower)"
 EOS
   chmod +x "$START_SCRIPT"
   "$START_SCRIPT" || true
   say "  ✓ اجرا شد با nohup (بدون systemd)"
   say "    ری‌استارت: bash deploy/ctl.sh restart"
+fi
+
+# ── ۵٫۵) تأیید واقعی: آیا پنل/سلامت جواب می‌دهد؟ ──
+if [ "$DRY" != "1" ]; then
+  step "تأیید اجرا"
+  okh=0
+  for _ in $(seq 1 20); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then okh=1; break; fi
+    sleep 0.7
+  done
+  if [ "$okh" = "1" ]; then
+    say "  ✓ پنل روی پورت $PORT جواب می‌دهد: $(curl -fsS --max-time 2 "http://127.0.0.1:$PORT/healthz" | head -c 120)"
+  else
+    say "  ✗ پنل روی پورت $PORT جواب نداد — لاگ: tail -20 $DIR/logs/panel.log"
+    tail -5 "$DIR/logs/panel.log" 2>/dev/null | sed 's/^/    /' || true
+  fi
+  if [ -f "$DIR/runtime/pid" ] && kill -0 "$(cat "$DIR/runtime/pid")" 2>/dev/null; then
+    say "  ✓ واتچ‌تاور در حال اجراست (PID $(cat "$DIR/runtime/pid"))"
+  else
+    say "  ✗ واتچ‌تاور بالا نیامد — لاگ: tail -20 $DIR/logs/stdout.log"
+    tail -5 "$DIR/logs/stdout.log" 2>/dev/null | sed 's/^/    /' || true
+  fi
 fi
 
 # ── ۶) آدرس پنل و راهنمای بات ──

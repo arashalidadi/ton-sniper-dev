@@ -6,6 +6,7 @@
 #   bash deploy/ctl.sh restart       ری‌استارت (systemd یا nohup)
 #   bash deploy/ctl.sh update        git pull + npm ci + restart
 #   bash deploy/ctl.sh logs [N]      N خط آخر لاگ (پیش‌فرض ۴۰)
+#   bash deploy/ctl.sh stop          توقف کامل (پنل + واتچ‌تاور)
 #   bash deploy/ctl.sh health        خروجی /healthz روی پورت پنل
 #
 # همه دستورها خروجی متنی می‌دهند تا بات تلگرام مستقیم بفرستد. کد خروج: ۰ موفق، ۱ خطا.
@@ -51,6 +52,12 @@ do_status() {
   echo "کد: $commit (${bshort:0:28})"
   echo "PID: $pid | روش: $([ "$UNIT_EXISTS" = 1 ] && echo systemd || echo nohup)${up:+ | uptime: ${up}s}"
   echo "WS: $ws | استخرها: $pools | heap: $heap"
+  local ppid_="—" pst="خاموش"
+  if [ -f runtime/panel.pid ]; then
+    ppid_="$(cat runtime/panel.pid 2>/dev/null || echo '—')"
+    kill -0 "$ppid_" 2>/dev/null && pst="روشن"
+  fi
+  echo "پنل: PID $ppid_ | $pst | پورت ${PANEL_PORT:-8899}"
   [ -f runtime/last-error.txt ] && echo "آخرین خطا: $(tail -1 runtime/last-error.txt)"
   echo "پنل: $(do_panel 2>/dev/null | head -1)"
 }
@@ -65,6 +72,24 @@ do_panel() {
   echo "http://${ip:-IP-سرور}:$port/?token=$token"
 }
 
+do_stop() {
+  if [ "$UNIT_EXISTS" = "1" ]; then
+    systemctl stop ton-sniper 2>/dev/null || sudo -n systemctl stop ton-sniper 2>/dev/null || { echo "✗ نشد"; exit 1; }
+    echo "■ متوقف شد (systemd)"; return
+  fi
+  if [ -f runtime/pid ]; then
+    local old; old="$(cat runtime/pid)"
+    kill -TERM -"$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || true
+    sleep 1
+    kill -KILL -"$old" 2>/dev/null || kill -KILL "$old" 2>/dev/null || true
+    rm -f runtime/pid
+    [ -f runtime/panel.pid ] && kill "$(cat runtime/panel.pid)" 2>/dev/null && rm -f runtime/panel.pid
+    echo "■ متوقف شد (nohup)"
+  else
+    echo ".چیزی در حال اجرا نبود"
+  fi
+}
+
 do_restart() {
   if [ "$UNIT_EXISTS" = "1" ]; then
     if systemctl restart ton-sniper 2>/dev/null || sudo -n systemctl restart ton-sniper 2>/dev/null; then
@@ -73,9 +98,16 @@ do_restart() {
   else
     if [ -f runtime/pid ]; then
       local old; old="$(cat runtime/pid)"
-      kill "$old" 2>/dev/null || true
-      for _ in $(seq 1 20); do kill -0 "$old" 2>/dev/null || break; sleep 0.3; done
-      kill -9 "$old" 2>/dev/null || true
+      #  منفی = کل گروه پروسه (setsid) ⇒ پنل هم بسته می‌شود، وگرنه پورت آزاد نمی‌شود
+      kill -TERM -"$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || true
+      for _ in $(seq 1 25); do kill -0 "$old" 2>/dev/null || break; sleep 0.3; done
+      kill -KILL -"$old" 2>/dev/null || kill -KILL "$old" 2>/dev/null || true
+    fi
+    #  باقی‌ماندهٔ پنل (اگر pid جدا مانده بود)
+    if [ -f runtime/panel.pid ]; then
+      local pp; pp="$(cat runtime/panel.pid 2>/dev/null || true)"
+      [ -n "$pp" ] && kill "$pp" 2>/dev/null || true
+      rm -f runtime/panel.pid
     fi
     bash deploy/run-nohup.sh 2>/dev/null || { echo "✗ run-nohup.sh نیست — نصب را دوباره اجرا کن"; exit 1; }
     sleep 1; echo "✓ ری‌استارت شد (nohup, PID $(cat runtime/pid 2>/dev/null || echo '?'))"
@@ -113,15 +145,18 @@ do_logs() {
 
 do_health() {
   local port="${PANEL_PORT:-8899}"
-  curl -fsS --max-time 4 "http://127.0.0.1:$port/healthz" 2>/dev/null || echo '{"ok":false}'
+  local out
+  out="$(curl -fsS --max-time 4 "http://127.0.0.1:$port/healthz" 2>/dev/null || true)"
+  if [ -n "$out" ]; then echo "$out"; else echo "{\"ok\":false,\"error\":\"پنل روی پورت $port جواب نداد\"}"; fi
 }
 
 case "$ACTION" in
   status) do_status ;;
   panel) do_panel ;;
   restart) do_restart ;;
+  stop) do_stop ;;
   update) do_update ;;
   logs) do_logs "$ARG" ;;
   health) do_health ;;
-  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|update|logs|health)"; exit 2 ;;
+  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|stop|update|logs|health)"; exit 2 ;;
 esac
