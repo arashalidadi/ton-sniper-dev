@@ -1,3 +1,6 @@
+const path = require('path');
+const { loadDotEnv } = require('./src/lib/env');
+loadDotEnv(path.join(__dirname, '.env'));
 /**
  * ════════════════════════════════════════════════════════════════════════════════
  *  config.js — تنها جای تغییر تنظیمات برنامهٔ «تک‌تیرانداز» (ton-sniper)
@@ -364,7 +367,13 @@ const KEY_POLICY = {
   readRpsBurst: 3,       // صبر/عبور اضطراری سبد خواندن (ثانیه)
 };
 
-const PANEL = { host: '0.0.0.0', port: 8899, token: 'd0cb93ac0329d04c8fc72610', balanceRefreshSec: 86400, balanceSlices: 4, balanceKeys: [] };
+const PANEL = {
+  host: '0.0.0.0',
+  port: Number(process.env.PANEL_PORT || process.env.PORT || 8899),
+  token: process.env.PANEL_TOKEN || 'd0cb93ac0329d04c8fc72610',
+  ctlToken: process.env.CTL_TOKEN || '',      // توکن کنترل از راه دور (بات ناوگان) — اختیاری
+  balanceRefreshSec: 86400, balanceSlices: 4, balanceKeys: [],
+};
 
 
 // ─────────── ۱۱ب) برداشت دستی توکن (جتون) و NFT از پنل ───────────

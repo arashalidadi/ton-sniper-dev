@@ -308,6 +308,24 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 خروجی نمونه: `_fire=0.96ms | https.request=1.23ms | نوشتن روی سوکت=1.45ms | رسیدن به provider=21ms`
 (فاصلهٔ نوشتن تا رسیدن = شبکه/TLS؛ در پروداکشن با سوکتِ گرم، فقط RTT می‌ماند.)
 
+## نصب روی هر سرور + کنترل کامل از تلگرام
+
+یک دستور، بعد همه‌چیز از تلگرام (بدون SSH):
+
+```bash
+bash deploy/install.sh --token <BOT_TOKEN> --chat <CHAT_ID> --instance srv-1
+bash deploy/ctl.sh status | panel | restart | update | logs 50 | health
+```
+
+دستورهای بات: `/status` · `/panel` (لینک پنل) · `/restart` · `/update` (pull از گیت‌هاب) ·
+`/logs 50` · `/traffic on|off` · `/pause W38` · `/report`.
+
+**چند سرور، یک بات:** روی یک ماشین `node tools/fleet-bot.js` با `fleet.json` اجرا کن؛
+`/list`، `/st <نام>`، `/panel <نام>`، `/restart <نام>`، `/update <name>`، `/all update`.
+سرورها با `/api/ctl` (هدر `x-ctl-token`) کنترل می‌شوند.
+
+📄 راهنمای کامل: [docs/INSTALL-ANY-SERVER.md](docs/INSTALL-ANY-SERVER.md)
+
 ## ابزارها
 
 ```bash

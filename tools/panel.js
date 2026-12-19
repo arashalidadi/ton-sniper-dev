@@ -783,6 +783,46 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ ok: true, max: 3, streams: streams.status() }));
     return;
   }
+  // ---------- کنترل از راه دور (برای «بات ناوگان» یا اسکریپت بیرونی) ----------
+  //  امنیت: هدر x-ctl-token باید برابر PANEL.ctlToken باشد (یا PANEL.token به‌عنوان جایگزین).
+  if (url.pathname === '/api/ctl') {
+    const ctlToken = (cfg.PANEL && cfg.PANEL.ctlToken) || '';
+    const given = String(req.headers['x-ctl-token'] || '');
+    const okAuth = !!ctlToken && given === ctlToken;
+    if (!okAuth) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"ok":false,"error":"unauthorized"}'); return; }
+    const runCtl = (action, arg) => new Promise((done) => {
+      const args = ['deploy/ctl.sh', action];
+      if (arg) args.push(String(arg));
+      require('child_process').execFile('bash', args, { cwd: path.join(__dirname, '..'), timeout: 25000, maxBuffer: 512 * 1024 },
+        (err, stdout, stderr) => done({ ok: !err, out: String(stdout || stderr || '').trim().slice(0, 3500) }));
+    });
+    const detachCtl = (action) => {
+      try {
+        const p2 = require('child_process').spawn('bash', ['deploy/ctl.sh', action], { cwd: path.join(__dirname, '..'), detached: true, stdio: 'ignore' });
+        p2.unref(); return true;
+      } catch (e) { return false; }
+    };
+    const finish = (obj, code = 200) => {
+      res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(obj));
+    };
+    if (req.method === 'GET') { finish({ ok: true, instance: process.env.SNIPER_INSTANCE || '', commit: require('../src/lib/version').GIT_SHA }); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4000) req.destroy(); });
+    req.on('end', async () => {
+      let cmd = {};
+      try { cmd = JSON.parse(body || '{}'); } catch (e) { return finish({ ok: false, error: 'bad-json' }, 400); }
+      const action = String(cmd.action || 'status');
+      if (action === 'restart' || action === 'update') {
+        const ok = detachCtl(action);
+        return finish({ ok, action, note: 'در حال اجرا — چند ثانیه بعد status بزن' });
+      }
+      const r = await runCtl(action, cmd.arg);
+      return finish(r);
+    });
+    return;
+  }
+
   // ---------- پنجرهٔ زندهٔ درخواست‌ها ----------
   if (url.pathname === '/api/traffic' && req.method === 'POST') {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }

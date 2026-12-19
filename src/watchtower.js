@@ -35,6 +35,7 @@ const { Metrics } = require('./lib/metrics');
 const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
+const { execFile, spawn } = require('child_process');
 
 const NET = cfg.NETWORK;
 const MODE = cfg.MODE;
@@ -194,7 +195,10 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     pollCommands: !!tgCfg.pollCommands,
   }, { logj });
   tg.start();
-  if (tg.enabled) console.log(`  بات تلگرام این نمونه فعال است (${tgCfg.instanceId || MODE + '-' + NET})`);
+  if (tg.enabled) {
+    console.log(`  بات تلگرام این نمونه فعال است (${tgCfg.instanceId || MODE + '-' + NET})`);
+    if (tgCfg.notifyBoot !== false) tg.send(`🟢 بالا آمدم — ${tgCfg.instanceId || MODE} | کد ${require('./lib/version').GIT_SHA} | /status`);
+  }
 
   // ---------- ۴) شلیک ----------
   const alerts = new Alerts(S.ALERTS); // زودتر ساخته می‌شود تا برداشت توکن هم از آن استفاده کند
@@ -348,11 +352,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
 
   // ---------- ۸) سلامت، وضعیت، اعلان ----------
   // هندلرهای بات تلگرام (دستورهای دوطرفه)
-  tg.onCommand('status', () => {
+  tg.onCommand('status', async () => {
+    let base = 'فایل وضعیت هنوز نوشته نشده';
     try {
-      const s = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', 'logs', 'status.json'), 'utf8'));
-      return `وضعیت: ws=${s.wsAlive}/${s.wsTarget} pools=${s.pools} heap=${s.heapMB}MB events=${s.events}`;
-    } catch (e) { return 'فایل وضعیت هنوز نوشته نشده'; }
+      const st = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', 'logs', 'status.json'), 'utf8'));
+      base = `WS=${st.wsAlive}/${st.wsTarget} | استخرها=${st.pools} | heap=${st.heapMB}MB | رویداد=${st.events} | انفجار=${st.burst || 'idle'}`;
+    } catch (e) { /* */ }
+    return `📊 ${tg.instanceId || 'instance'} | کد ${require('./lib/version').GIT_SHA}\n${base}\n` +
+      `نرخ خواندن/ارسال: ${JSON.stringify(rpc.rates())}\nرقیب: ${JSON.stringify(competitor.summary())}\n/panel برای لینک پنل`;
   });
   tg.onCommand('pause', (arg) => {
     const pool = pools.get(arg);
@@ -364,7 +371,68 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (pool) { pool.start(); return `▶️ ${arg} ادامه یافت`; }
     return `ولت ${arg} پیدا نشد`;
   });
+
+  // ---------- ۸ب) کنترل از راه دور (همان چیزهایی که bot نشان می‌دهد) ----------
+  const ROOT = path.join(__dirname, '..');
+  const ctlRun = (action, arg, timeoutMs = 20000) => new Promise((resolve) => {
+    const args = ['deploy/ctl.sh', action];
+    if (arg !== undefined && arg !== null && arg !== '') args.push(String(arg));
+    execFile('bash', args, { cwd: ROOT, timeout: timeoutMs, maxBuffer: 512 * 1024 }, (err, stdout, stderr) => {
+      const out = String(stdout || '').trim();
+      if (out) return resolve(out.slice(0, 3500));
+      if (err) return resolve(`⚠️ خطا: ${String(stderr || err.message || err).slice(0, 400)}`);
+      resolve('(بدون خروجی)');
+    });
+  });
+  //  ری‌استارت/آپدیت باید «جدا از این پروسه» اجرا شود تا خودمان را بکشد و برگردد
+  const ctlDetach = (action) => {
+    try {
+      const p = spawn('bash', ['deploy/ctl.sh', action], { cwd: ROOT, detached: true, stdio: 'ignore' });
+      p.unref();
+      return true;
+    } catch (e) { return false; }
+  };
+
   tg.onCommand('report', () => JSON.stringify(competitor.dailyReport(), null, 2));
+  tg.onCommand('panel', async () => {
+    const out = await ctlRun('panel');
+    const url = out.split('\n').find((x) => x.startsWith('http')) || '(آدرس پیدا نشد)';
+    let health = '';
+    try { health = new URL(url).origin + '/healthz'; } catch (e) { health = '—'; }
+    return `🖥 پنل این سرور:\n${url}\nسلامت: ${health}`;
+  });
+  tg.onCommand('restart', () => {
+    const ok = ctlDetach('restart');
+    return ok ? '🔁 ری‌استارت در جریان است… چند ثانیه بعد /status بزن.' : '⚠️ نشد (deploy/ctl.sh پیدا نشد)';
+  });
+  tg.onCommand('update', () => {
+    const ok = ctlDetach('update');
+    return ok ? '⬆️ آپدیت از گیت‌هاب شروع شد (pull → npm ci → restart). بعدش /status بزن.' : '⚠️ نشد (deploy/ctl.sh پیدا نشد)';
+  });
+  tg.onCommand('logs', async (args) => {
+    const n = (args && args[0]) || '40';
+    return '📜 ' + (await ctlRun('logs', /^\d+$/.test(n) ? n : '40'));
+  });
+  tg.onCommand('traffic', (args) => {
+    const a = String((args && args[0]) || '').toLowerCase();
+    const flagPath = path.join(ROOT, 'runtime', 'traffic.flag');
+    try { require('fs').mkdirSync(path.dirname(flagPath), { recursive: true }); } catch (e) {}
+    if (a === 'on') { require('fs').writeFileSync(flagPath, String(Date.now())); return '🔎 پنجرهٔ زنده روشن شد (۲ ثانیه بعد فعال)'; }
+    if (a === 'off') { try { require('fs').unlinkSync(flagPath); } catch (e) {} return '🔒 پنجرهٔ زنده خاموش شد'; }
+    return 'استفاده: /traffic on | off';
+  });
+  tg.onCommand('help', () => [
+    'دستورها:',
+    '/status — وضعیت کامل',
+    '/panel — لینک پنل برای مرورگر',
+    '/restart — ری‌استارت سرویس',
+    '/update — آپدیت از گیت‌هاب + ری‌استارت',
+    '/logs 50 — خطوط آخر لاگ',
+    '/traffic on|off — پنجرهٔ زندهٔ درخواست‌ها',
+    '/pause W38 · /resume W38 — توقف/ادامهٔ یک ولت',
+    '/report — گزارش رقیب',
+  ].join('\n'));
+  tg.onCommand('id', () => `${tg.instanceId || 'instance'} | ${path.basename(ROOT)} | ${require('./lib/version').GIT_SHA}`);
 
   const health = new Health({
     cfg, net: NET, mode: MODE, logj, listeners,

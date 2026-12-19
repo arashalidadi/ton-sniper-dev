@@ -209,6 +209,25 @@ NODE_OPTIONS="--require /path/to/http-toolkit-intercept.js" \
 پنل → «🔎 پنجرهٔ زندهٔ درخواست‌ها» → روشن/خاموش. متادیتا در `runtime/traffic.jsonl` (سقف ۲MB،
 بدون بدنه، بدون ذخیرهٔ دائمی). خاموش = هیچ نوشتنی، هیچ سرباری. جزئیات: `docs/OBSERVABILITY.md` §۶.
 
+## ۸ج) نصب روی هر سرور + کنترل از تلگرام
+
+- `deploy/install.sh`: نصب idempotent — node≥18، کلون/ff، `npm ci --omit=dev`، نوشتن `.env` (600)،
+  systemd اگر root بود وگرنه `deploy/run-nohup.sh` (pid در `runtime/pid`)، چاپ لینک پنل/سلامت.
+  گزینه‌ها: `--dir --repo --branch --token --chat --instance --port --dest --wallets --no-service --dry`.
+- `deploy/ctl.sh <status|panel|restart|update|logs N|health>`: مغز کنترل؛ بات و پنل همین را صدا می‌زنند.
+  `update` = `git fetch` + `merge --ff-only` + `npm ci` + `config-add-test-wallets` + ری‌استارت.
+- `.env` (در گیت نیست، ۶۰۰): `SNIPER_INSTANCE TG_BOT_TOKEN TG_CHAT_ID TG_POLL PANEL_PORT PANEL_TOKEN CTL_TOKEN SNIPER_DEST_MODE SNIPER_WALLETS NODE_OPTIONS`.
+  `src/lib/env.js` می‌خواند و **هرگز env موجود را بازنویسی نمی‌کند**.
+- `config.js`: `PANEL.port` از `PANEL_PORT`/`PORT`، `PANEL.token` از `PANEL_TOKEN`، `PANEL.ctlToken` از `CTL_TOKEN`.
+- بات هر نمونه (`src/watchtower.js` → `tg.onCommand`): `/status /panel /restart /update /logs /traffic /pause /resume /report /help /id`
+  و پیام `🟢 بالا آمدم` بعد از هر استارت (تأیید موفقیت ری‌استارت از راه دور).
+  ری‌استارت/آپدیت با `spawn(detached)` اجرا می‌شود تا پروسهٔ فعلی خودش را نکشد.
+- پنل: `GET /api/ctl` (تشخیص instance/commit) و `POST /api/ctl` با `{action,arg}` و هدر `x-ctl-token`؛ بدون توکن ۴۰۱.
+- ناوگان: `tools/fleet-bot.js` + `fleet.json` (`botToken`,`chatId`,`instances[{name,url,token}]`) →
+  `/list /st /panel /restart /update /logs /all status|update`. یک بات، همهٔ سرورها.
+- تست آفلاین بات: `TG_API_BASE=http://127.0.0.1:<mock>` (در `tgbot.js` پشتیبانی شد؛ agent فقط برای https).
+- ‏Railway دیگر لازم نیست؛ نصب هیچ پیش‌نیاز اپ‌هوست ندارد.
+
 ## ۹) محدودیت‌های محیط توسعه (سندباکس Arena)
 
 - دسترسی شبکه فقط به GitHub/npm/PyPI؛ **TON در دسترس نیست** (`code=1006`).

@@ -33,6 +33,8 @@ class TgBot {
     this.enabled = !!(c.enabled !== false && this.botToken && this.chatId);
     this.pollCommands = !!c.pollCommands;
     this.minGapMs = Math.max(350, Number(c.minGapMs) || 1100);
+    //  آدرس API تلگرام — برای تست آفلاین (mock) قابل تغییر است
+    this.apiBase = String(c.apiBase || process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/+$/, '');
     this.logj = deps.logj || null;
     this.agent = this.enabled ? new https.Agent({ keepAlive: true, maxSockets: 2 }) : null;
     this._queue = [];
@@ -100,12 +102,16 @@ class TgBot {
   _post(method, payload) {
     return new Promise((resolve) => {
       const body = JSON.stringify(payload);
-      const req = https.request({
-        hostname: 'api.telegram.org',
-        port: 443,
-        path: `/bot${this.botToken}/${method}`,
+      const u = new URL(`${this.apiBase}/bot${this.botToken}/${method}`);
+      const isHttp = u.protocol === 'http:';
+      const lib = isHttp ? require('http') : https;
+      const req = lib.request({
+        hostname: u.hostname,
+        port: u.port || (isHttp ? 80 : 443),
+        path: u.pathname,
         method: 'POST',
-        agent: this.agent,
+        //  agent فقط برای https ساخته شده؛ با آدرس http (mock تست) نباید پاس داده شود
+        agent: isHttp ? undefined : this.agent,
         timeout: 6000,
         headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
       }, (res) => {

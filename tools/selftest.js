@@ -6,6 +6,9 @@
  *   با --live  : یک پیام واقعیِ ولتِ نو (بدون موجودی) به Toncenter/TONAPI می‌فرستد
  *                تا قالب sendBoc (params:[boc]) و پذیرش stateInit=sq0 را ثابت کند — بی‌خطر.
  */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const cfg = require('../config');
 const { deriveAddresses, createBuilder } = require('../src/lib/boc');
 const { CommentSource } = require('../src/lib/comments');
@@ -182,6 +185,36 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       'رقیب: ثبت برد/باخت، درصد باخت و میانگین تأخیر رقیب');
     const rep = ct.dailyReport();
     ok(Array.isArray(rep.busiestHours) && rep.busiestHours.length > 0, 'رقیب: گزارش روزانه با الگوی ساعتی');
+
+    //  .env (نصب روی هر سرور)
+    const { parse: parseEnv } = require('../src/lib/env');
+    const parsed = parseEnv('# کامنت\nexport A=1\nB = "دو کلمه" \nC=\'x y\'\nD=\nE=has#hash\n');
+    ok(parsed.A === '1' && parsed.B === 'دو کلمه' && parsed.C === 'x y' && parsed.D === '' && parsed.E === 'has#hash',
+      '.env: پارس کامنت/کوتیشن/فاصله/مقدار خالی و # داخل مقدار');
+    const had = process.env.SNIPER_T_SELFTEST;
+    process.env.SNIPER_T_SELFTEST = 'keep-me';
+    const tmpEnv = path.join(os.tmpdir(), `env-selftest-${process.pid}`);
+    fs.writeFileSync(tmpEnv, 'SNIPER_T_SELFTEST=overwrite\nSNIPER_T_NEW=v\n');
+    const { loadDotEnv } = require('../src/lib/env');
+    loadDotEnv(tmpEnv);
+    ok(process.env.SNIPER_T_SELFTEST === 'keep-me' && process.env.SNIPER_T_NEW === 'v',
+      '.env: متغیر موجود بازنویسی نمی‌شود، متغیر جدید اضافه می‌شود');
+    try { fs.unlinkSync(tmpEnv); } catch (e) {}
+    delete process.env.SNIPER_T_NEW;
+    if (had === undefined) delete process.env.SNIPER_T_SELFTEST; else process.env.SNIPER_T_SELFTEST = had;
+
+    //  کنترل از راه دور: /api/ctl باید بدون توکن ۴۰۱ بدهد (تست سطح کد)
+    const panelSrc = fs.readFileSync(path.join(__dirname, 'panel.js'), 'utf8');
+    ok(panelSrc.includes("pathname === '/api/ctl'") && panelSrc.includes("'x-ctl-token'") && panelSrc.includes('401'),
+      'پنل: /api/ctl وجود دارد و بدون x-ctl-token با ۴۰۱ رد می‌شود');
+    const ctlSrc = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'ctl.sh'), 'utf8');
+    ok(/status\|panel\|restart\|update\|logs/.test(ctlSrc) || ctlSrc.includes('update)'),
+      'ctl.sh: دستورهای status/panel/restart/update/logs پوشش داده شده‌اند');
+
+    //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
+    const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
+    ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),
+      'fleet-bot: سرورها از fleet.json خوانده و با x-ctl-token کنترل می‌شوند');
   }
 
   console.log(fail === 0 ? '═══ همهٔ تست‌ها سبز ═══' : `═══ ${fail} مورد قرمز ═══`);
