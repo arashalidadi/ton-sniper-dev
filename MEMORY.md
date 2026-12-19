@@ -232,7 +232,8 @@ NODE_OPTIONS="--require /path/to/http-toolkit-intercept.js" \
 - **باگ npm:** اسکریپت `package.json` به نام `install` یک lifecycle hook است ⇒ `npm ci` بی‌پایان
   (`code 217`). اسمش `setup` شد + محافظ `npm_lifecycle_event` در `install.sh`.
 - تست‌شده end-to-end (سندباکس): نصب از کلون تازه → `.env` ۶۰۰ → پنل `PID … روشن` → `/healthz {"ok":true}`
-  → `/api/ctl` بدون توکن ۴۰۱ → `/restart` (systemd/nohup) → `/update` از چت (پایین آمد، `npm ci`، برگشت).
+  → `/api/ctl` بدون توکن ۴۰۱ → `/restart` (nohup) → `/update` از چت (پایین آمد، `npm ci`، برگشت با PID جدید)
+  → اجرای دوبارهٔ نصب: کد جدید گرفته شد، `CTL_TOKEN` حفظ شد و **خودش ری‌استارت کرد** (وگرنه کد قدیمی می‌ماند).
 - ‏Railway دیگر لازم نیست؛ نصب هیچ پیش‌نیاز اپ‌هوست ندارد.
 
 ## ۹) محدودیت‌های محیط توسعه (سندباکس Arena)
