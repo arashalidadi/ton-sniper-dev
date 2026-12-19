@@ -27,6 +27,11 @@
 #   --no-service      بدون systemd (فقط nohup)
 #   --dry             فقط نشان بده چه می‌کند (بدون تغییر)
 set -euo pipefail
+#  محافظ: هرگز نباید از داخل npm اجرا شود (اسکریپت npm به نام install باعث بازگشت بی‌پایان می‌شود)
+if [ -n "${npm_lifecycle_event:-}" ]; then
+  echo "✗ install.sh را مستقیم اجرا کن (bash deploy/install.sh ...)، نه با npm run" >&2
+  exit 2
+fi
 
 REPO_DEFAULT="https://github.com/arashalidadi/ton-sniper-dev.git"
 BRANCH_DEFAULT="arena/89d8054c-ton-sniper-dev"

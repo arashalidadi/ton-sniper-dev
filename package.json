@@ -19,8 +19,8 @@
     "proof-dest": "node tools/proof-dest.js",
     "tg-setup": "node tools/tg-setup.js",
     "ctl": "bash deploy/ctl.sh",
-    "install": "bash deploy/install.sh",
-    "fleet": "node tools/fleet-bot.js"
+    "fleet": "node tools/fleet-bot.js",
+    "setup": "bash deploy/install.sh"
   },
   "license": "UNLICENSED",
   "private": true,
