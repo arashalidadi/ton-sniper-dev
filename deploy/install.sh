@@ -138,6 +138,10 @@ fi
 
 # ── ۵) سرویس ──
 step "اجرای دائمی"
+#  اگر از قبل در حال اجرا بود، بعد از آپدیت باید ری‌استارت شود وگرنه کد قبلی می‌ماند
+WAS_RUNNING=0
+if [ -f "$DIR/runtime/pid" ] && kill -0 "$(cat "$DIR/runtime/pid" 2>/dev/null)" 2>/dev/null; then WAS_RUNNING=1; fi
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ton-sniper 2>/dev/null; then WAS_RUNNING=1; fi
 START_SCRIPT="$DIR/deploy/run-nohup.sh"
 if [ "$DRY" = "1" ]; then
   say "   [dry] نصب systemd/nohup + اجرا"
@@ -169,8 +173,13 @@ sleep 1
 echo "started: \$(cat runtime/pid) (panel+watchtower)"
 EOS
   chmod +x "$START_SCRIPT"
-  "$START_SCRIPT" || true
-  say "  ✓ اجرا شد با nohup (بدون systemd)"
+  if [ "$WAS_RUNNING" = "1" ]; then
+    bash "$DIR/deploy/ctl.sh" restart >/dev/null 2>&1 || "$START_SCRIPT" || true
+    say "  ✓ ری‌استارت شد با کد جدید (nohup, PID $(cat "$DIR/runtime/pid" 2>/dev/null || echo '?'))"
+  else
+    "$START_SCRIPT" || true
+    say "  ✓ اجرا شد با nohup (بدون systemd)"
+  fi
   say "    ری‌استارت: bash deploy/ctl.sh restart"
 fi
 
