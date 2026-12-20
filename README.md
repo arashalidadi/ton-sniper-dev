@@ -336,6 +336,7 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 - CI گیت‌هاب: selftest روی نود ۱۸/۲۰/۲۲ + **ساخت و اجرای واقعی Docker + `/healthz`**
 
 📄 [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) · [docs/RESOURCE-BUDGET.md](docs/RESOURCE-BUDGET.md)
+· [docs/KEYS.md](docs/KEYS.md) (کلیدها/محدودیت‌ها/پخش بار) · [docs/PROMPT-SERVER-TEST.md](docs/PROMPT-SERVER-TEST.md) (تست روی سرور)
 
 ## نصب روی هر سرور + کنترل کامل از تلگرام
 

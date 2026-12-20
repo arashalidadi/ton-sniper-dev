@@ -35,6 +35,7 @@ const { Metrics } = require('./lib/metrics');
 const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
+const { KeyHealth } = require('./lib/keyhealth');
 const { execFile, spawn } = require('child_process');
 
 const NET = cfg.NETWORK;
@@ -133,6 +134,19 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     walletRows.push(row);
   }
   const listenCount = [...addrMap.values()].length;
+
+  //  لینک قابل‌کلیک اکسپلورر برای هر آدرس (مین‌نت/تست‌نت) — در اعلان‌ها و پنل استفاده می‌شود
+  const EXPLORER = NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com';
+  const rowById = new Map(walletRows.map((r) => [r.id, r]));
+  //  خلاصهٔ مقصد برای اعلان‌ها: در حالت single خود آدرس خزانه، در pool تعداد مقصدها
+  const DEST_SHORT = destList.length === 1
+    ? `${EXPLORER}/${destList[0]}`.slice(0, 120)
+    : `یکی از ${destList.length} مقصد چرخشی`;
+  const explorerFor = (walletId, version) => {
+    const r = rowById.get(walletId);
+    const f = r && r.versions && r.versions[version];
+    return f ? `${EXPLORER}/${f}` : '';
+  };
 
   // ---------- ۳) منبع کامنت + استخرهای BOC (فقط نسخه‌های قابل‌شلیک) ----------
   const burstNeed = Math.ceil((taBudget.effectiveRps + tcBudget.effectiveRps) * (cfg.BURST.MS / 1000));
@@ -253,8 +267,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (پول به مقصد رفت)`);
         logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires });
         competitor.recordWin(rec.walletId, rec.version);
-        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms`);
-        if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms (${NET})`);
+        const winLink = explorerFor(rec.walletId, rec.version);
+        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمقصد: ${DEST_SHORT}\n${winLink}`);
+        if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — ${lat}ms → ${DEST_SHORT} (${NET})`);
         refireCount.delete(key);
         return;
       }
@@ -277,7 +292,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     console.log(`[MISS] ${key} بعد از انفجار برداشته نشد — بررسی شود`);
     logj.write({ type: 'no-withdrawal', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), refires });
     competitor.recordLoss({ walletId: rec.walletId, version: rec.version, ourLatencyMs: Date.now() - tDetect, source: 'settle-timeout' });
-    tg.send(`⚠️ ${key} برداشته نشد — احتمال برد رقیب. گزارش روزانه: ${JSON.stringify(competitor.summary())}`);
+    const missLink = explorerFor(rec.walletId, rec.version);
+    tg.send(`⚠️ ${key} برداشته نشد — احتمال برد رقیب\n${missLink}\nگزارش: ${JSON.stringify(competitor.summary())}`);
   }
 
   burster.onBurstEnd = (key, state) => {
@@ -315,6 +331,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       return;
     }
     const t0 = Date.now();
+    const link = explorerFor(walletId, version);
+    const vTon = detail && detail.value ? ` — ${(Number(detail.value) / 1e9).toFixed(4)} TON` : '';
+    //  اعلان واریز: همیشه (این هستهٔ کار است؛ بدون آن معلوم نیست چیزی رسیده یا نه)
+    try {
+      tg.send(`💰 واریز: ${walletId}/${version}${vTon}\nمنبع: ${src}${link ? '\n' + link : ''}`);
+    } catch (e) { /* بی‌اثر */ }
+    if (S.ALERTS.onDeposit) alerts.send(`💰 واریز: ${walletId}/${version}${vTon} (${NET}) ${link}`);
+    logj.write({ type: 'deposit-ack', net: NET, walletId, version, source: src, ts: t0, value: detail && detail.value });
     const fired = burster.burst(walletId, version, { tDetect: t0, source: src, detail });
     // متریک مسیر داغ: فاصلهٔ «لحظهٔ تصمیم» تا «شروع شلیک» — باید <۲ms بماند (بدون انتظار شبکه)
     metrics.fireLatency(Date.now() - t0);
@@ -322,14 +346,34 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     withdraw.onInflow(walletId, version); // برداشت دستی توکن/NFT — هزینهٔ صفر اگر مأموریتی مسلح نباشد
   }
 
+  //  کلیدهای WS: همهٔ کلیدهای TONAPI (آن‌هایی که در TONAPI_WS_KEYS آمده‌اند اول)،
+  //  با شناسه — KeyHealth یاد می‌گیرد کدام‌ها واقعاً به ممپول وصل می‌شوند و بقیه را
+  //  cooldown می‌کند؛ انتخاب هر اتصال تصادفی است تا بار بین نمونه‌ها/کلیدها پخش شود.
+  const taById = new Map(taEntries.map((k) => [k.key, k.id]));
+  const taWsList = [];
+  const seenTa = new Set();
+  for (const k of cfg.TONAPI_WS_KEYS || []) {
+    const id = taById.get(k);
+    if (id && !seenTa.has(id)) { taWsList.push({ id, key: k }); seenTa.add(id); }
+  }
+  for (const e of taEntries) {
+    if (!seenTa.has(e.id)) { taWsList.push({ id: e.id, key: e.key }); seenTa.add(e.id); }
+  }
+  const tcWsList = tcEntries.map((e) => ({ id: e.id, key: e.key }));
+  const keyHealth = new KeyHealth({ log: (m) => console.log(m) });
+  console.log(`  کلیدهای WS: TONAPI=${taWsList.map((k) => k.id).join(',') || '—'} | Toncenter=${tcWsList.map((k) => k.id).join(',') || '—'}`);
+
   const listeners = new Listeners({
     net: NET,
     endpoints: cfg.endpoints,
     addrMap,
     onDeposit,
     logj,
-    taKeys: cfg.TONAPI_WS_KEYS,
-    tcKeys: cfg.TONCENTER_WS_KEYS,
+    keyHealth,
+    //  env برای تست/تنظیم سریع اولویت دارد: SNIPER_TA_MAX_ACCOUNTS
+    taMaxAccounts: Number(process.env.SNIPER_TA_MAX_ACCOUNTS || (S.LISTEN && S.LISTEN.taMaxAccounts)) || 60,
+    taKeys: taWsList,
+    tcKeys: tcWsList,
     rpc,
     pollFallbackMs: S.LISTEN.pollFallbackMs,
     pollBatch: S.LISTEN.pollBatch,
@@ -429,6 +473,37 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (r && r.ok) return `📎 بستهٔ عیب‌یابی ارسال شد (${file.split('/').pop()})\nسکرت‌ها ماسک شده‌اند.`;
     return `⚠️ فایل ساخته شد ولی ارسال نشد:\n${file}`;
   });
+  tg.onCommand('ws', () => {
+    const d = listeners.diag();
+    const lines = [`🔌 WS: ${d.tonapi.alive}/${d.tonapi.target} tonapi | ${d.toncenter.alive}/${d.toncenter.target} toncenter`
+      + (d.msgAgoSec != null ? ` | آخرین پیام ${d.msgAgoSec}s پیش` : '')];
+    for (const [ch, block] of [['tonapi', d.tonapi], ['toncenter', d.toncenter]]) {
+      for (const c of block.conns || []) {
+        if (c.state === 'open' || c.state === 'subscribed') continue;
+        lines.push(`✗ ${ch} #${c.chunk} کلید ${c.keyId} • ${c.state} • کد ${c.lastCode == null ? '—' : c.lastCode} ${(c.lastReason || '').slice(0, 60)}`);
+      }
+    }
+    lines.push(keyHealth.brief('tonapi-ws'), keyHealth.brief('toncenter-ws'));
+    lines.push('جزئیات: /panel → «سلامت WS و کلیدها»');
+    return lines.join('\n');
+  });
+  tg.onCommand('events', (arg) => {
+    const n = Math.max(5, Math.min(40, Number(arg) || 10));
+    try {
+      const rows = require('fs').readFileSync(path.join(ROOT, 'logs', `watchtower-${NET}.jsonl`), 'utf8')
+        .trim().split('\n').slice(-800)
+        .map((l) => { try { return JSON.parse(l); } catch (e) { return null; } })
+        .filter(Boolean)
+        .filter((r) => ['deposit', 'deposit-ack', 'withdrawn', 'no-withdrawal', 'refire', 'burst-summary'].includes(r.type))
+        .slice(-n);
+      if (!rows.length) return 'رویدادی در لاگ نیست (هنوز واریزی دیده نشده)';
+      return rows.map((r) => {
+        const t = new Date(r.ts).toISOString().slice(11, 19);
+        const v = r.detail && r.detail.value ? ` ${(Number(r.detail.value) / 1e9).toFixed(4)} TON` : '';
+        return `${t} ${r.type} ${r.walletId || r.key || ''}/${r.version || ''}${v}`;
+      }).join('\n');
+    } catch (e) { return 'لاگ خوانده نشد: ' + e.message; }
+  });
   tg.onCommand('help', () => [
     'دستورها:',
     '/status — وضعیت کامل',
@@ -436,6 +511,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     '/restart — ری‌استارت سرویس',
     '/update — آپدیت از گیت‌هاب + ری‌استارت',
     '/logs 50 — خطوط آخر لاگ',
+    '/ws — وضعیت دقیق کانال‌های وب‌سوکت + کلیدها',
+    '/events 10 — آخرین واریز/انفجار/برداشت از لاگ',
     '/diag — فایل عیب‌یابی کامل (ماسک‌شده) در همین چت',
     '/traffic on|off — پنجرهٔ زندهٔ درخواست‌ها',
     '/pause W38 · /resume W38 — توقف/ادامهٔ یک ولت',
@@ -447,6 +524,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     cfg, net: NET, mode: MODE, logj, listeners,
     getState: () => ({
       ws: listeners.wsAlive,
+      wsTarget: listeners.wsTarget,
+      wsDiag: listeners.diag(),
+      keyHealth: keyHealth.summary(),
       pools: `${poolsReady}/${pools.size}`,
       poolItems: [...pools.values()].reduce((x, p) => x + p.size, 0),
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
@@ -465,6 +545,38 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     alerts,
   });
   health.start();
+
+  // ---------- ۸ج) پایش «چرا WS ناقص است؟» + اعلان ----------
+  //  قبلاً فقط «هر دو کانال مرده» هشدار داشت؛ حالا اگر ۲ از ۳ اتصال زنده بود هم بعد از
+  //  ۶۰ ثانیه با دلیلِ هر اتصال (کلید، کد قطع، متن خطا) هشدار می‌دهد و بازیابی را اعلام می‌کند.
+  let wsBadSince = 0;
+  let wsLastAlertAt = 0;
+  const wsTimer = setInterval(() => {
+    let d;
+    try { d = listeners.diag(); } catch (e) { return; }
+    const target = (d.tonapi ? d.tonapi.target : 0) + (d.toncenter ? d.toncenter.target : 0);
+    const alive = (d.tonapi ? d.tonapi.alive : 0) + (d.toncenter ? d.toncenter.alive : 0);
+    if (!target) return;
+    if (alive < target) {
+      if (!wsBadSince) wsBadSince = Date.now();
+      if (Date.now() - wsBadSince > 60000 && Date.now() - wsLastAlertAt > 10 * 60000) {
+        wsLastAlertAt = Date.now();
+        const bad = [...(d.tonapi.conns || []), ...(d.toncenter.conns || [])]
+          .filter((c) => c.state !== 'open' && c.state !== 'subscribed')
+          .slice(0, 6)
+          .map((c) => `• ${c.state} #${c.chunk} کلید ${c.keyId} کد ${c.lastCode == null ? '—' : c.lastCode} ${(c.lastReason || '').slice(0, 70)}`)
+          .join('\n');
+        tg.send(`🟠 WS ناقص: ${alive}/${target} — ${Math.round((Date.now() - wsBadSince) / 1000)}s\n${bad}\n${keyHealth.brief('tonapi-ws')}\n${keyHealth.brief('toncenter-ws')}`);
+        logj.write({ type: 'ws-degraded', net: NET, ts: Date.now(), alive, target, diag: d });
+      }
+    } else if (wsBadSince) {
+      const down = Math.round((Date.now() - wsBadSince) / 1000);
+      wsBadSince = 0;
+      tg.send(`🟢 WS کامل شد: ${alive}/${target} (بعد از ${down}s)`);
+      logj.write({ type: 'ws-recovered', net: NET, ts: Date.now(), alive, target, downSec: down });
+    }
+  }, 15000);
+  if (wsTimer.unref) wsTimer.unref();
 
   // TG: هشدار قطع WS > ۳۰ ثانیه (در کنار health._check)
   setInterval(() => {

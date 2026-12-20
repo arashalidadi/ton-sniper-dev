@@ -211,6 +211,25 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     ok(/status\|panel\|restart\|update\|logs/.test(ctlSrc) || ctlSrc.includes('update)'),
       'ctl.sh: دستورهای status/panel/restart/update/logs پوشش داده شده‌اند');
 
+    //  انتخاب کلید سالم و تصادفی (KeyHealth) — پایهٔ رفع «۲ از ۳ قرمز»
+    {
+      const { KeyHealth } = require('../src/lib/keyhealth');
+      const tmp = path.join(os.tmpdir(), `kh-${process.pid}.json`);
+      try { fs.unlinkSync(tmp); } catch (e) {}
+      const kh = new KeyHealth({ file: tmp, log: () => {} });
+      const keys = [{ id: 'T1', key: 'k1' }, { id: 'T3', key: 'k3' }, { id: 'T7', key: 'k7' }];
+      kh.fail('tonapi-ws', 'T7', 'subscribe rejected: too many accounts');
+      const picks = [...Array(40)].map(() => kh.pick('tonapi-ws', keys).id);
+      ok(!picks.includes('T7'), 'KeyHealth: کلید خطادار در انتخاب تصادفی کنار گذاشته می‌شود');
+      ok(new Set(picks).size > 1, 'KeyHealth: انتخاب بین کلیدهای سالم تصادفی است (پخش بار)');
+      kh.ok('tonapi-ws', 'T7');
+      ok(kh.healthy('tonapi-ws', 'T7'), 'KeyHealth: بعد از موفقیت، کلید از cooldown آزاد می‌شود');
+      kh.flush();
+      const saved = JSON.parse(fs.readFileSync(tmp, 'utf8'));
+      ok(!JSON.stringify(saved).includes('k7'), 'KeyHealth: فایل ذخیره‌شده فقط شناسه دارد (نه خود کلید)');
+      try { fs.unlinkSync(tmp); } catch (e) {}
+    }
+
     //  نصب روی پلتفرم‌ها: prepare-config باید بدون config.js کار کند و سکرت را از env بسازد
     {
       const { execFileSync } = require('child_process');

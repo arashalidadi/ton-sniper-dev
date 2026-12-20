@@ -294,6 +294,23 @@ function apiPayload() {
 }
 
 // ---------- رندر رویداد ----------
+/** فقط URLهای https مجاز را به href می‌دهد (جلوگیری از تزریق طرح‌های خطرناک) */
+function safeHref(u) { return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(String(u)) ? String(u) : '#'; }
+
+/** رویدادهای مهم لاگ (واریز/انفجار/برداشت/شکست) + آدرس قابل‌کلیک */
+function readEvents(n) {
+  const file = path.join(LOGDIR, 'watchtower-' + cfg.NETWORK + '.jsonl');
+  const keep = new Set(['deposit', 'deposit-ack', 'deposit-locked', 'withdrawn', 'no-withdrawal',
+    'refire', 'burst-summary', 'burst-abort', 'ws-degraded', 'ws-dead-warning', 'withdraw-done',
+    'withdraw-failed', 'withdraw-arm', 'ready', 'pool-error']);
+  const rows = tailJsonl(file).filter((r) => keep.has(r.type)).slice(-Math.max(1, Math.min(500, n)));
+  return rows.map((r) => {
+    const w = walletsView.find((x) => x.id === r.walletId);
+    const a = w && w.versions && w.versions[r.version];
+    return { ...r, friendly: a ? a.friendly : '' };
+  }).reverse();
+}
+
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -351,8 +368,17 @@ const PAGE = `<!doctype html>
   .badge { background:#21262d; border:1px solid #30363d; border-radius:5px; padding:1px 8px; font-size:11px; }
   .paused { color:var(--yellow); font-size:11px; }
   .sec { color:var(--dim); font-size:11px; }
+  .nav { display:flex; gap:14px; flex-wrap:wrap; margin:6px 0 12px; font-size:12px; }
+  .nav a { color:var(--blue,#58a6ff); text-decoration:none; background:#161b22; border:1px solid #30363d; padding:4px 10px; border-radius:6px; }
+  .nav a:hover { background:#21262d; }
+  a { color:var(--blue,#58a6ff); }
 </style></head><body>
 <h1>🎯 ton-sniper — پنل کنترل</h1>
+<div class="nav">
+  <a href="/events" target="_blank" rel="noopener">📜 رویدادها (واریز/انفجار/برداشت)</a>
+  <a href="/ws" target="_blank" rel="noopener">🔌 سلامت WS و کلیدها</a>
+  <a href="/healthz" target="_blank">❤️ healthz</a>
+</div>
 <div class="sub" id="netinfo">…</div>
 <div class="grid">
   <div class="card"><b>ضربان برنامه</b><div class="v" id="hb">—</div><div class="dim" id="hbAge"></div></div>
@@ -579,7 +605,11 @@ function renderWallets(d) {
       const addr = w.versions[v];
       const b = bal[addr.friendly];
       const locked = (w.fire||[]).indexOf(v) < 0;
-      let cell = '<div class="mono">' + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
+      //  آدرس کامل، کلیک‌پذیر (تب جدید) — برای دیدن سابقه در Tonviewer
+      const explorer = (NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com') + '/' + encodeURIComponent(addr.friendly);
+      let cell = '<div class="mono"><a href="' + safeHref(explorer) + '" target="_blank" rel="noopener noreferrer" title="' + esc(addr.friendly) + '">'
+        + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + ' ↗</a>'
+        + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
       if (!b) cell += '<div class="dim sec">…</div>';
       else {
         cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>' + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
@@ -874,6 +904,67 @@ const server = http.createServer((req, res) => {
         res.writeHead(err ? 500 : 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
         res.end(stdout || 'diag failed');
       });
+    return;
+  }
+
+  // ---------- صفحهٔ سلامت WS/کلیدها (سرور-ساید) ----------
+  if (url.pathname === '/ws') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    const st = readStatus() || {};
+    const ws = st.wsDiag || {};
+    const kh = st.keyHealth || { channels: {} };
+    const row = (c, ch) => `<tr><td>${esc(ch)}</td><td>#${esc(c.chunk)}</td><td>${esc(c.keyId)}</td>
+      <td class="${c.state === 'open' || c.state === 'subscribed' ? 'ok' : 'bad'}">${esc(c.state)}</td>
+      <td>${esc(c.lastCode == null ? '—' : c.lastCode)}</td><td class="dim">${esc(c.lastReason || '')}</td>
+      <td>${esc(c.addrs)}</td><td>${esc(c.upSec == null ? '—' : c.upSec + 's')}</td></tr>`;
+    const conns = [...(ws.tonapi && ws.tonapi.conns || []).map((c) => row(c, 'tonapi')),
+                   ...(ws.toncenter && ws.toncenter.conns || []).map((c) => row(c, 'toncenter'))].join('');
+    const khRows = Object.entries(kh.channels || {}).flatMap(([ch, list]) => list.map((k) =>
+      `<tr><td>${esc(ch)}</td><td>${esc(k.id)}</td><td class="${k.healthy ? 'ok' : 'bad'}">${k.healthy ? 'سالم' : 'cooldown'}</td>
+       <td>${esc(k.ok)}</td><td>${esc(k.fail)}</td><td class="dim">${esc(k.lastErr || '')}</td>
+       <td>${esc(k.lastOkAgoSec == null ? '—' : k.lastOkAgoSec + 's پیش')}</td></tr>`)).join('');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>WS/کلیدها</title>
+<style>body{background:#0e1116;color:#d7dde5;font-family:Tahoma;padding:20px}a{color:#58a6ff}
+table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #30363d;padding:6px;font-size:12px;text-align:right}
+.ok{color:#3fb950}.bad{color:#f85149}.dim{color:#8b949e}.mono{font-family:monospace;direction:ltr}</style>
+<h2>🔌 وضعیت کانال‌های وب‌سوکت</h2>
+<p>زنده: <b>${esc(ws.alive == null ? '—' : ws.alive)}</b> از <b>${esc(ws.target == null ? '—' : ws.target)}</b>
+ | tonapi ${esc(ws.tonapi && ws.tonapi.alive)}/${esc(ws.tonapi && ws.tonapi.target)}
+ | toncenter ${esc(ws.toncenter && ws.toncenter.alive)}/${esc(ws.toncenter && ws.toncenter.target)}
+ ${ws.msgAgoSec != null ? ' | آخرین پیام: ' + esc(ws.msgAgoSec) + 's پیش' : ''}</p>
+<table><tr><th>کانال</th><th>بخش</th><th>کلید</th><th>وضعیت</th><th>کد قطع</th><th>دلیل</th><th>آدرس‌ها</th><th>مدت اتصال</th></tr>${conns || '<tr><td colspan="8" class="dim">هنوز اتصالی ثبت نشده</td></tr>'}</table>
+<h2>🗝️ سلامت کلیدها</h2>
+<table><tr><th>کانال</th><th>کلید</th><th>وضعیت</th><th>موفق</th><th>ناموفق</th><th>آخرین خطا</th><th>آخرین موفقیت</th></tr>${khRows || '<tr><td colspan="7" class="dim">—</td></tr>'}</table>
+<p><a href="/">بازگشت به پنل</a></p></body></html>`);
+    return;
+  }
+
+  // ---------- صفحهٔ رویدادها (واریز/انفجار/برداشت) با لینک اکسپلورر ----------
+  if (url.pathname === '/events') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    const rows = readEvents(Number(url.searchParams.get('n')) || 60);
+    const base = (NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com');
+    let html = '';
+    for (const e of rows) {
+      const t = new Date(e.ts || Date.now()).toISOString().slice(11, 19);
+      const addr = (e.detail && e.detail.friendly) || e.friendly || '';
+      const link = addr ? `<a href="${base}/${encodeURIComponent(addr)}" target="_blank" rel="noopener noreferrer">${esc(addr)}</a>` : '';
+      const amt = e.detail && e.detail.value ? (Number(e.detail.value) / 1e9).toFixed(4) + ' TON' : (e.balance ? (e.balance / 1e9).toFixed(4) + ' TON' : '');
+      const cls = /deposit/.test(e.type) ? 'ok' : /withdrawn/.test(e.type) ? 'ok' : /no-withdrawal|error|fail/i.test(e.type) ? 'bad' : 'dim';
+      html += `<tr><td class="mono">${t}</td><td class="${cls}">${esc(e.type)}</td><td>${esc(e.walletId || e.key || '')}</td>
+        <td>${esc(e.version || '')}</td><td>${esc(amt)}</td><td class="mono">${link}</td>
+        <td class="dim">${esc(e.source || e.latencyMs ? (e.latencyMs ? e.latencyMs + 'ms' : e.source) : '')}</td></tr>`;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>رویدادها</title>
+<style>body{background:#0e1116;color:#d7dde5;font-family:Tahoma;padding:20px}a{color:#58a6ff}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #30363d;padding:6px;font-size:12px;text-align:right}
+.ok{color:#3fb950}.bad{color:#f85149}.dim{color:#8b949e}.mono{font-family:monospace;direction:ltr}</style>
+<h2>📜 آخرین رویدادها (${rows.length})</h2>
+<table><tr><th>زمان</th><th>نوع</th><th>ولت/کلید</th><th>نسخه</th><th>مبلغ</th><th>آدرس</th><th>جزئیات</th></tr>
+${html || '<tr><td colspan="7" class="dim">هیچ رویدادی در لاگ نیست</td></tr>'}</table>
+<p><a href="/">بازگشت به پنل</a></p></body></html>`);
     return;
   }
 
