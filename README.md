@@ -338,7 +338,8 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 📄 [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) · [docs/RESOURCE-BUDGET.md](docs/RESOURCE-BUDGET.md)
 · [docs/KEYS.md](docs/KEYS.md) (کلیدها/محدودیت‌ها/پخش بار) · [docs/PROMPT-SERVER-TEST.md](docs/PROMPT-SERVER-TEST.md) (تست روی سرور)
 · [docs/ENV.md](docs/ENV.md) (هر متغیر `.env` + کدام فایل روی کدام سرور) · [docs/GITHUB-PRIVATE.md](docs/GITHUB-PRIVATE.md) (ریپوی خصوصی/چند اکانت)
-· [docs/PROMPT-GLM-TEST.md](docs/PROMPT-GLM-TEST.md) (پرامپت تست کامل با W38 + خزانه)
+· [docs/PROMPT-GLM-TEST.md](docs/PROMPT-GLM-TEST.md) (پرامپت تست کامل با ولت تست + خزانه)
+· [docs/PROMPT-RUN-PRODUCTION.md](docs/PROMPT-RUN-PRODUCTION.md) (نصب + اجرای پروداکشن + تست کامل، پرامپت آماده)
 
 ## نصب روی هر سرور + کنترل کامل از تلگرام
 

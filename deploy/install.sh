@@ -25,6 +25,7 @@
 #   --dest single|pool   حالت مقصد برداشت (پیش‌فرض single = امن برای تست)
 #   --wallets W39,W40   فقط این ولت‌ها (خالی = همه)
 #   --ctl-token X       توکن کنترل برای «بات ناوگان» (پیش‌فرض: تصادفی، در .env ذخیره می‌شود)
+#   --panel-token X     توکن لینک پنل (پیش‌فرض: مقدار داخل config.js)
 #   --no-service      بدون systemd (فقط nohup)
 #   --dry             فقط نشان بده چه می‌کند (بدون تغییر)
 set -euo pipefail
@@ -39,7 +40,7 @@ BRANCH_DEFAULT="arena/89d8054c-ton-sniper-dev"
 DIR="$HOME/sniper"
 REPO="$REPO_DEFAULT"
 BRANCH="$BRANCH_DEFAULT"
-TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""
+TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""; PANEL_TOKEN_ARG=""
 SERVICE=1; DRY=0
 
 while [ $# -gt 0 ]; do
@@ -54,6 +55,7 @@ while [ $# -gt 0 ]; do
     --dest) DEST="$2"; shift 2 ;;
     --wallets) WALLETS="$2"; shift 2 ;;
     --ctl-token) CTL="$2"; shift 2 ;;
+    --panel-token) PANEL_TOKEN_ARG="$2"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
     --dry) DRY=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
@@ -154,7 +156,7 @@ else
     echo "TG_POLL=1"
     echo "PANEL_PORT=$PORT"
     echo "CTL_TOKEN=$CTL"
-    echo "PANEL_TOKEN=$(node -e "try{process.stdout.write(require('$DIR/config').PANEL.token)}catch(e){process.stdout.write('change-me')}")"
+    echo "PANEL_TOKEN=${PANEL_TOKEN_ARG:-$(node -e "try{process.stdout.write(require('$DIR/config').PANEL.token)}catch(e){process.stdout.write('change-me')}")}"
     echo "SNIPER_DEST_MODE=$DEST"
     [ -n "$WALLETS" ] && echo "SNIPER_WALLETS=$WALLETS"
     echo "NODE_OPTIONS=--max-old-space-size=768"

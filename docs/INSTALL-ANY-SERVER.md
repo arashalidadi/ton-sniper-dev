@@ -96,6 +96,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/arashalidadi/ton-sniper-dev/
 | `--dest` | `single` | `pool` فقط وقتی مطمئنی (مقصدهای پروداکشن) |
 | `--wallets` | همه | مثلاً `--wallets W39,W40` |
 | `--ctl-token` | تصادفی | توکن کنترل ناوگان (اجرای دوباره عوضش نمی‌کند) |
+| `--panel-token` | مقدار `config.js` | توکن لینک پنل (`/?token=…`) |
 | `--no-service` | — | فقط nohup (بدون systemd) |
 | `--dry` | — | فقط نمایش، بدون تغییر |
 
