@@ -420,3 +420,4 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
 - `tools/panel.js`: `mergeAddrState(status)` — موجودی/seqno از استریم (نشان ⚡) بدون REST؛
   REST فقط اسکن اولیه/آدرس بی‌داده. تست: status مصنوعی ⇒ پنل `balance` و `seqno 12` را نشان داد.
 - selftest: ۵ بررسی جدید AddrStates (ثبت/تکرار/‎+1/dedupe/اسنپ‌شات).
+- `docs/PROMPT-FULL-AUTONOMY.md` (جدید): پرامپت کامل برای مدل روی سرور (نصب→اجرا→تست→گزارش) با قوانین سختِ سکرت/خرج و مرحلهٔ تأیید «درخواست فقط در بوت».
