@@ -40,7 +40,12 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
   // فقط نسخه‌هایی که در ALL_VERSIONS اعلام شده‌اند لازم است شنیده شوند
   // (configهایی که v5 را کامل کنار گذاشته‌اند نباید قرمز شوند)
   const mustListen = cfg.WATCHED || cfg.ALL_VERSIONS || ['v3R1', 'v3R2', 'v4R2', 'v5R1'];
-  ok(mustListen.every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), `پوشش نسخه‌های ALL_VERSIONS (${mustListen.join(', ')}) در گوش‌دادن`);
+  //  در CI/نصب تازه ممکن است هیچ ولتی تنظیم نشده باشد (config نمونه) — آن‌جا این بررسی معنا ندارد
+  if (cfg.WALLETS.length === 0) {
+    console.log('  ℹ هیچ ولتی در config نیست (حالت نصب/CI) — بررسی پوشش نسخه‌ها رد شد');
+  } else {
+    ok(mustListen.every((v) => cfg.WALLETS.some((w) => w.listen.includes(v))), `پوشش نسخه‌های ALL_VERSIONS (${mustListen.join(', ')}) در گوش‌دادن`);
+  }
   ok(cfg.DEST.single && cfg.DEST.single.startsWith('0:'), 'مقصد single فرم RAW است (bounce نمی‌شود)');
 
   // ۲) آدرس‌ها
