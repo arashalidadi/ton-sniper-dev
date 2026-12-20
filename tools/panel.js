@@ -253,7 +253,7 @@ function writeCmd(cmd) {
 }
 
 // ---------- لاگ ----------
-function tailFromFile(file, bytes, max) {
+function tailFromFile(file, bytes = 262144, max = 200) { // [fix 2026-12-20] Buffer.alloc(NaN) => events خالی همیشگی
   try {
     if (!fs.existsSync(file)) return [];
     const fd = fs.openSync(file, 'r');

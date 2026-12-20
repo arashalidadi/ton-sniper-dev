@@ -110,8 +110,8 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
     const rpc = new RpcPool({
       net: cfg.NETWORK,
       endpoints: cfg.endpoints,
-      tonapiKeys: cfg.TONAPI_WS_KEYS,
-      toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === cfg.NETWORK) ? k.key : null)).filter(Boolean),
+      tonapiKeys: cfg.TONAPI_KEYS.filter((k) => k.caps && k.caps[cfg.NETWORK]).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
+      toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => k.net === 'both' || k.net === cfg.NETWORK).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
     });
     // برای این تست یک ولت موقت ۲۴ کلمه‌ای نو می‌سازیم (بدون موجودی؛ پیام stateInit/seqno=0)
     const { generateMnemonic } = require('tonweb-mnemonic');

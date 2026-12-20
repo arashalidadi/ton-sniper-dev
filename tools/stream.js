@@ -130,8 +130,8 @@ if (!capTotal) die('نرخ مؤثر صفر است — کلید/سرویس را �
 const rpc = new RpcPool({
   net: NET,
   endpoints: cfg.endpoints,
-  tonapiKeys: cfg.TONAPI_WS_KEYS,
-  toncenterKeys: cfg.TONCENTER_KEYS.map((k) => ((k.net === 'both' || k.net === NET) ? k.key : null)).filter(Boolean),
+  tonapiKeys: cfg.TONAPI_KEYS.filter((k) => k.caps && k.caps[NET]).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
+  toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => k.net === 'both' || k.net === NET).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
 });
 
 const agents = {
