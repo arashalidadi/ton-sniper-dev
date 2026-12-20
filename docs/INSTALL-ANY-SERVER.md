@@ -9,6 +9,48 @@
 
 ---
 
+## ۰) سرور خام Ubuntu (بدون Docker/Railway) — ۸ دستور
+
+ریپو **خصوصی** است، پس کلون با اعتبار انجام می‌شود (Deploy Key یا PAT).
+
+```bash
+# ۱) ابزارهای پایه (اگر root نیستی، این‌ها معمولاً از قبل هستند)
+sudo apt-get update && sudo apt-get install -y git curl ca-certificates
+
+# ۲) Node 20 (بدون root هم می‌شود: nvm)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt-get install -y nodejs
+node -v    # باید v18+ باشد
+
+# ۳) کلید خواندنِ ریپو (روی سرور ساخته می‌شود، فقط read)
+ssh-keygen -t ed25519 -C "sniper-$(hostname)" -f ~/.ssh/id_ed25519 -N ""
+cat ~/.ssh/id_ed25519.pub
+#   → GitHub → repo → Settings → Deploy keys → Add deploy key (بدون Write access)
+
+# ۴) کلون
+git clone --branch arena/89d8054c-ton-sniper-dev git@github.com:arashalidadi/ton-sniper-dev.git ~/sniper
+cd ~/sniper
+
+# ۵) ★ کانفیگ (در گیت نیست) — از سرور/لپ‌تاپِ دیگر:
+#    scp config.js user@این-سرور:~/sniper/config.js
+chmod 600 config.js
+node tools/upgrade-config.js || true     # اگر کانفیگ قدیمی بود، env/PANEL/LISTEN اضافه می‌شود
+
+# ۶) نصب + .env + اجرای دائمی (بدون root: nohup؛ با root: systemd)
+bash deploy/install.sh --token <TG_BOT_TOKEN> --chat <TG_CHAT_ID> --instance eu-1 --port 8899 --dest pool
+
+# ۷) تست
+node tools/selftest.js
+curl -s localhost:8899/healthz
+
+# ۸) تلگرام: /status  /ws  /events 5  /panel
+```
+
+> **بدون `config.js`** برنامه بالا می‌آید ولی «۰ ولت» است (پنل/healthz کار می‌کند، شلیکی نیست).
+> راه جایگزین برای پلتفرم‌های بدون فایل‌سیستم: `SNIPER_CONFIG_B64` در Variables.
+> جزئیات کامل `.env` و «کدام فایل روی کدام سرور»: 👉 [ENV.md](ENV.md)
+
+---
+
 ## ۱) نصب یک‌دستوری
 
 ```bash

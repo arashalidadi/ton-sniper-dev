@@ -260,6 +260,34 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir2, { recursive: true, force: true }); } catch (e) {}
     }
 
+    //  upgrade-config: باید کانفیگ «قدیمی» را ارتقا دهد و ولت/کلید را دست نزند
+    {
+      const { execFileSync } = require('child_process');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upg-'));
+      const oldCfg = [
+        "const ALL_VERSIONS = ['v3R1','v3R2','v4R2','v5R1'];",
+        "const WALLETS = [{ id: 'W01', mnemonic: '" + Array(24).fill('abandon').join(' ') + "', listen: ALL_VERSIONS, fire: ['v4R2'] }];",
+        "const DEST = { mode: 'single', single: '0:00' };",
+        "const PANEL = { host: '0.0.0.0', port: 8899, token: 'tok', balanceRefreshSec: 86400, balanceKeys: [] };",
+        "module.exports = { ALL_VERSIONS, WALLETS, DEST, PANEL };",
+      ].join('\n');
+      fs.writeFileSync(path.join(dir, 'config.js'), oldCfg);
+      fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'src', 'lib'), { recursive: true });
+      fs.copyFileSync(path.join(__dirname, 'upgrade-config.js'), path.join(dir, 'tools', 'upgrade-config.js'));
+      fs.copyFileSync(path.join(__dirname, '..', 'src', 'lib', 'env.js'), path.join(dir, 'src', 'lib', 'env.js'));
+      execFileSync(process.execPath, [path.join(dir, 'tools', 'upgrade-config.js')], { cwd: dir, encoding: 'utf8' });
+      const neu = fs.readFileSync(path.join(dir, 'config.js'), 'utf8');
+      ok(neu.includes('loadDotEnv') && neu.includes('process.env.PANEL_PORT') && neu.includes('const LISTEN'),
+        'upgrade-config: .env + PANEL از env + LISTEN اضافه می‌شود');
+      ok(/balanceRefreshSec/.test(neu) && neu.includes("id: 'W01'"),
+        'upgrade-config: فیلدهای دیگر PANEL و ولت‌ها دست‌نخورده می‌مانند');
+      //  اجرای دوم نباید چیزی را دوباره تغییر دهد (idempotent)
+      const out2 = execFileSync(process.execPath, [path.join(dir, 'tools', 'upgrade-config.js'), '--dry'], { cwd: dir, encoding: 'utf8' });
+      ok(/از قبل به‌روز|به‌روز است/.test(out2), 'upgrade-config: اجرای دوباره تغییری نمی‌دهد');
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),

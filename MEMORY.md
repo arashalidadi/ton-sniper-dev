@@ -340,3 +340,22 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
 - Railway API از سندباکس قابل دسترسی نیست؛ دیپلوی/لاگ فقط از سمت کاربر.
 - `node_modules` بین نوبت‌ها حفظ نمی‌شود ⇒ هر بار `npm ci`.
 - پس: منطق/بودجه/ساخت BOC/نرخ/رگبار **آفلاین تست می‌شود**؛ RTT و ۴۲۹ واقعی فقط روی سرور.
+
+---
+
+## ۸م) کانفیگ/‌env و نصب روی سرور خام (این دور)
+
+- **`config.js` در گیت نیست** (gitignore). روی هر سرور لازم است؛ `.env` جای آن را نمی‌گیرد.
+  سه راه: `scp`، `node tools/prepare-config.js --print-b64` → `SNIPER_CONFIG_B64`، یا داشبورد پلتفرم.
+- `tools/upgrade-config.js` (جدید): کانفیگ قدیمی را سازگار می‌کند — `loadDotEnv`، `PANEL` از env، `LISTEN`.
+  idempotent، بکاپ می‌سازد، به ولت/کلید/خزانه دست نمی‌زند. تست: کانفیگ ۳۸ ولتی کاربر → selftest سبز.
+- `.env` واقعی ساخته شد (۶۰۰): `SNIPER_INSTANCE=eu-1`, `SNIPER_MODE=production`, `SNIPER_DEST_MODE=pool`,
+  `TG_BOT_TOKEN`/`TG_CHAT_ID`/`TG_POLL=1`, `PANEL_PORT=8899`, `CTL_TOKEN` تصادفی.
+- **`.env` قبلاً در `.gitignore` نبود** — اضافه شد (`.env`, `.env.*`, `!.env.example`) + هوک pre-commit در مستند.
+- `deploy/install.sh`: مرحلهٔ ۳٫۵ «کانفیگ» (اگر `config.js` نبود، `prepare-config` + هشدار صریح)،
+  و `.env` دیگر بازنویسی نمی‌شود: بکاپ + ادغام (کلیدهای سفارشی مثل `SNIPER_WALLETS`/`SNIPER_MODE` حفظ).
+  تست ادغام مستقل انجام شد.
+- مستندهای جدید: `docs/ENV.md`، `docs/GITHUB-PRIVATE.md` (فورک خصوصی/mirror/همگام‌سازی/purge تاریخچه)،
+  `docs/PROMPT-GLM-TEST.md` (پرامپت تست کامل برای مدل روی سرور: W38 + خزانه، ≤0.01 TON هر ارسال، سقف ۰٫۲، `DEST single`)،
+  و `docs/INSTALL-ANY-SERVER.md` §۰ «سرور خام Ubuntu در ۸ دستور».
+- کانفیگ آپلودی کاربر = **۳۸ ولت (W01–W38)**؛ کانفیگ داخل ریپو = ۵۶ ولت (W39–W56 تستی). هر دو با کد امروز کار می‌کنند.

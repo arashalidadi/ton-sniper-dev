@@ -112,12 +112,40 @@ step "نصب وابستگی‌ها (npm ci --omit=dev)"
 run "cd '$DIR' && npm ci --omit=dev --no-audit --no-fund >/dev/null 2>&1"
 [ "$DRY" = "1" ] || say "  ✓ نصب شد"
 
+# ── ۳٫۵) config.js (سکرت — در گیت نیست) ──
+step "کانفیگ (ولت‌ها، کلیدها، خزانه)"
+if [ -f "$DIR/config.js" ]; then
+  say "  ✓ config.js هست ($(grep -c "mnemonic:" "$DIR/config.js" | tr -d ' ') سید)"
+  #  کانفیگ قدیمی؟ باید .env را بخواند و PANEL/LISTEN داشته باشد
+  if ! grep -q "loadDotEnv" "$DIR/config.js"; then
+    say "  ! این config قدیمی است (.env را نمی‌خواند) — ارتقا:"
+    say "      cd $DIR && node tools/upgrade-config.js        # بکاپ می‌سازد، ولت/کلید/خزانه دست‌نخورده"
+  fi
+else
+  B64="$(grep -E '^SNIPER_CONFIG_B64=' "$DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  if [ -z "$B64" ] && [ -f "$ENV_FILE_PRE" ]; then
+    B64="$(grep -E '^SNIPER_CONFIG_B64=' "$ENV_FILE_PRE" | head -1 | cut -d= -f2- || true)"
+  fi
+  if [ -n "$B64" ]; then
+    run "cd '$DIR' && SNIPER_CONFIG_B64='$B64' node tools/prepare-config.js"
+    say "  ✓ config.js از SNIPER_CONFIG_B64 ساخته شد"
+  else
+    run "cd '$DIR' && node tools/prepare-config.js"
+    say "  ! ⚠ هیچ ولتی تنظیم نشد — پنل بالا می‌آید ولی شلیکی انجام نمی‌شود."
+    say "    یکی از این دو کار را بکن:"
+    say "      ۱) فایل config.js را در $DIR بگذار (از سرور قبلی: scp config.js user@this:$DIR/)"
+    say "      ۲) یا:  node tools/prepare-config.js --print-b64  روی سرور قبلی → SNIPER_CONFIG_B64 در .env"
+    say "    بعد:  bash deploy/ctl.sh restart"
+  fi
+fi
+
 # ── ۴) .env ──
 step "نوشتن فایل تنظیمات (.env)"
 ENV_FILE="$DIR/.env"
 if [ "$DRY" = "1" ]; then
   say "   [dry] نوشتن $ENV_FILE"
 else
+  [ -f "$ENV_FILE" ] && cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%s)" && say "  بکاپ .env قبلی گرفته شد"
   {
     echo "# ton-sniper — تنظیمات همین سرور (این فایل در گیت نیست)"
     echo "SNIPER_INSTANCE=$INSTANCE"
@@ -130,7 +158,18 @@ else
     echo "SNIPER_DEST_MODE=$DEST"
     [ -n "$WALLETS" ] && echo "SNIPER_WALLETS=$WALLETS"
     echo "NODE_OPTIONS=--max-old-space-size=768"
-  } > "$ENV_FILE"
+  } > "$ENV_FILE.new"
+  #  کلیدهایی که در .env قبلی بود ولی این‌جا ست نشده‌اند (SNIPER_WALLETS، SNIPER_TA_KEYS، SNIPER_MODE، …) حفظ می‌شوند
+  OLD_ENV="$(ls -t "$ENV_FILE".bak-* 2>/dev/null | head -1 || true)"
+  if [ -n "$OLD_ENV" ] && [ -f "$OLD_ENV" ]; then
+    while IFS= read -r line; do
+      case "$line" in ''|'#'*) continue ;; esac
+      k="${line%%=*}"
+      grep -q "^$k=" "$ENV_FILE.new" || printf '%s\n' "$line" >> "$ENV_FILE.new"
+    done < "$OLD_ENV"
+    say "  ✓ کلیدهای سفارشی .env قبلی حفظ شد"
+  fi
+  mv "$ENV_FILE.new" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
   say "  ✓ $ENV_FILE (۶۰۰)"
   [ -z "$TOKEN" ] && say "  ! توکن بات خالی است — بعداً: echo 'TG_BOT_TOKEN=...' >> $ENV_FILE"
@@ -225,6 +264,8 @@ else
 fi
 say "   /status   وضعیت کامل این سرور"
 say "   /panel    لینک پنل (بازکردن در مرورگر)"
+say "   /ws       سلامت وب‌سوکت و کلیدها (اگر «۲ از ۳» قرمز بود، دلیلش این‌جاست)"
+say "   /events 10  آخرین واریز/برداشت‌ها"
 say "   /update   آپدیت از گیت‌هاب + ری‌استارت"
 say "   /restart  ری‌استارت سرویس"
 say "   /logs 50  ۵۰ خط آخر لاگ"
