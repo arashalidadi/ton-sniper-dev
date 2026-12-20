@@ -8,6 +8,7 @@
 #   bash deploy/ctl.sh logs [N]      N خط آخر لاگ (پیش‌فرض ۴۰)
 #   bash deploy/ctl.sh bundle [N]    فایل عیب‌یابی (ماسک‌شده) در runtime/diag-*.txt
 #   bash deploy/ctl.sh stop          توقف کامل (پنل + واتچ‌تاور)
+#   bash deploy/ctl.sh kill-panel    فقط بستن پنل (اگر پنلِ سرگردان روی پورت مانده)
 #   bash deploy/ctl.sh health        خروجی /healthz روی پورت پنل
 #
 # همه دستورها خروجی متنی می‌دهند تا بات تلگرام مستقیم بفرستد. کد خروج: ۰ موفق، ۱ خطا.
@@ -34,6 +35,15 @@ kill_tree() {
   kill -"$sig" -"$pid" 2>/dev/null || kill -"$sig" "$pid" 2>/dev/null || true
 }
 alive() { pid_ok "${1:-}" && kill -0 "$1" 2>/dev/null; }
+#  آیا این PID واقعاً مالِ همین پوشه است؟ (محافظ در برابر pid کهنه/بازیافت‌شده)
+owns_pid() {
+  pid_ok "${1:-}" || return 1
+  local p="$1" cwd
+  cwd="$(readlink "/proc/$p/cwd" 2>/dev/null || true)"
+  [ "$cwd" = "$ROOT" ] && return 0
+  tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q -e "deploy/serve.sh" -e "src/watchtower.js" -e "tools/panel.js" && return 0
+  return 1
+}
 
 svc_state() {
   if [ "$UNIT_EXISTS" = "1" ]; then
@@ -65,8 +75,13 @@ do_status() {
   echo "WS: $ws | استخرها: $pools | heap: $heap"
   local ppid_="—" pst="خاموش"
   if [ -f runtime/panel.pid ]; then
-    ppid_="$(cat runtime/panel.pid 2>/dev/null || echo '—')"
+    ppid_="$(tr -dc '0-9' < runtime/panel.pid 2>/dev/null || true)"
     alive "$ppid_" && pst="روشن"
+  fi
+  if [ "$pst" = "خاموش" ]; then
+    #  پنلِ سرگردان (مثلاً از نصب قبلی) — با cwd پیدا می‌شود
+    local op; op="$(panel_pids | head -1)"
+    if [ -n "$op" ]; then ppid_="$op"; pst="روشن (سرگردان — bash deploy/ctl.sh kill-panel)"; fi
   fi
   echo "پنل: PID $ppid_ | $pst | پورت ${PANEL_PORT:-8899}"
   [ -f runtime/last-error.txt ] && echo "آخرین خطا: $(tail -1 runtime/last-error.txt)"
@@ -83,6 +98,24 @@ do_panel() {
   echo "http://${ip:-IP-سرور}:$port/?token=$token"
 }
 
+panel_pids() {
+  local p
+  for p in $(pgrep -f "node .*tools/panel.js" 2>/dev/null || true); do
+    [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$ROOT" ] && echo "$p"
+  done
+}
+
+do_kill_panel() {
+  local n=0 p
+  for p in $(panel_pids); do
+    kill_tree "$p" TERM; n=$((n+1))
+  done
+  [ "$n" -gt 0 ] && sleep 1
+  for p in $(panel_pids); do kill_tree "$p" KILL; done
+  rm -f runtime/panel.pid
+  if [ "$n" -gt 0 ]; then echo "■ پنل بسته شد ($n پروسه)"; else echo ".پنلی در این پوشه پیدا نشد"; fi
+}
+
 do_stop() {
   if [ "$UNIT_EXISTS" = "1" ]; then
     systemctl stop ton-sniper 2>/dev/null || sudo -n systemctl stop ton-sniper 2>/dev/null || { echo "✗ نشد (systemd)"; exit 1; }
@@ -91,6 +124,10 @@ do_stop() {
   local stopped=0 old=""
   if [ -f runtime/pid ]; then
     old="$(tr -dc '0-9' < runtime/pid 2>/dev/null)"
+    if alive "$old" && ! owns_pid "$old"; then
+      echo "  (pid کهنه/بیگانه در runtime/pid بود — نادیده گرفته شد: $old)"
+      old=""
+    fi
     if alive "$old"; then
       kill_tree "$old" TERM; sleep 1
       alive "$old" && { kill_tree "$old" KILL; sleep 1; }
@@ -100,7 +137,7 @@ do_stop() {
   fi
   #  هر پروسهٔ باقی‌ماندهٔ این نصب (پنل/واتچ‌تاور/سرو) را هم ببند
   local pat pids
-  for pat in "node.*src/watchtower.js" "node.*tools/panel.js" "bash.*deploy/serve.sh"; do
+  for pat in "node .*src/watchtower.js" "node .*tools/panel.js" "bash .*deploy/serve.sh"; do
     pids="$(pgrep -f "$pat" 2>/dev/null | tr '\n' ' ' || true)"
     for p in $pids; do
       # فقط پروسه‌هایی که cwd یا cmdline‌شان به همین پوشه اشاره دارد
@@ -146,6 +183,7 @@ do_restart() {
   else
     if [ -f runtime/pid ]; then
       local old; old="$(tr -dc '0-9' < runtime/pid 2>/dev/null)"
+      owns_pid "$old" || { rm -f runtime/pid; old=""; }
       #  منفی = کل گروه پروسه (setsid) ⇒ پنل هم بسته می‌شود، وگرنه پورت آزاد نمی‌شود
       kill_tree "$old" TERM
       for _ in $(seq 1 25); do alive "$old" || break; sleep 0.3; done
@@ -204,9 +242,10 @@ case "$ACTION" in
   panel) do_panel ;;
   restart) do_restart ;;
   stop) do_stop ;;
+  kill-panel|panel-stop) do_kill_panel ;;
   bundle|diag) do_bundle "$ARG" ;;
   update) do_update ;;
   logs) do_logs "$ARG" ;;
   health) do_health ;;
-  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|stop|update|logs|health|bundle)"; exit 2 ;;
+  *) echo "دستور ناشناخته: $ACTION (status|panel|restart|stop|kill-panel|update|logs|health|bundle)"; exit 2 ;;
 esac

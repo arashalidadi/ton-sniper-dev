@@ -747,6 +747,18 @@ function diagPayload() {
   };
 }
 
+//  شناسهٔ پنل را می‌نویسیم تا ctl.sh/stop دقیقاً همین پروسه را ببندد
+try {
+  const fsx = require('fs'), px = require('path');
+  const dir = px.join(__dirname, '..', 'runtime');
+  fsx.mkdirSync(dir, { recursive: true });
+  fsx.writeFileSync(px.join(dir, 'panel.pid'), String(process.pid));
+  const clean = () => { try { fsx.unlinkSync(px.join(dir, 'panel.pid')); } catch (e) {} };
+  process.on('exit', clean);
+  process.on('SIGINT', () => process.exit(0));
+  process.on('SIGTERM', () => process.exit(0));
+} catch (e) {}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   // healthcheck پلتفرم (Railway/…): بدون توکن، سبک، بی‌اثر روی برنامه
@@ -980,6 +992,17 @@ ${html || '<tr><td colspan="7" class="dim">هیچ رویدادی در لاگ ن�
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(PAGE);
+});
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error(`✗ پورت ${PORT} اشغال است — یک پنل دیگر روی این پورت است.`);
+    console.error('   بستن پنلِ این پوشه:  bash deploy/ctl.sh kill-panel');
+    console.error('   دیدن صاحب پورت:      ss -ltnp | grep ' + PORT);
+    process.exit(3);
+  }
+  console.error('[panel] خطای سرور:', e && e.message ? e.message : e);
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
