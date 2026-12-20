@@ -79,7 +79,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const rpc = new RpcPool({
     net: NET,
     endpoints: cfg.endpoints,
-    tonapiKeys: cfg.TONAPI_WS_KEYS,
+    //  کلیدهای WS: اول کلیدهای مخصوص WS، بعد بقیهٔ کلیدهای TONAPI (بدون تکرار)
+    //  تا وقتی ۱۸۶ آدرس به ۴ سوکت تقسیم می‌شود، کمبود کلید WS باعث اشتراک کلید نشود.
+    tonapiKeys: [...new Set([...(cfg.TONAPI_WS_KEYS || []), ...(cfg.TONAPI_KEYS || [])])],
     //  شیء کامل پاس داده می‌شود تا caps هر کلید (سقف واقعی) در سبد کلید حفظ شود
     toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => (k.net === 'both' || k.net === NET)),
   });

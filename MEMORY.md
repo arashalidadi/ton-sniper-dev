@@ -390,3 +390,19 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
 - `deploy/install.sh`: `--reset-env`، گزارش کلیدهای حفظ‌شدهٔ `.env` + هشدار `SNIPER_WALLETS`، محافظ PID.
 - `deploy/serve.sh`: پورت صریح env بر `.env` اولویت دارد (`PANEL_PORT=9000 bash deploy/up.sh`) و پنل سرگردان را می‌بندد.
 - `docs/TWO-FILES.md`: شکل دقیق دو فایل + چک‌لیست ۴ مرحله‌ای + جدول عیب‌یابی (۳۸ ولت / stop.sh / بدون اعلان).
+
+## ۸چ) استخر/seqno/کلیدها/پنل (این دور)
+
+- سؤال‌های کاربر و جواب‌ها در `docs/HOW-IT-WORKS.md` ثبت شد: ۱۸۶ استخر = `Σ(نسخه‌های شلیکی)`,
+  هدف ۳۴۰ BOC، ساخت با jitter و `setImmediate` هر ۴ BOC ⇒ ۲۵–۶۰s CPU پخش‌شده.
+- seqno: در ساخت استخر یک‌بار از **Toncenter** خوانده می‌شود (صفر جعلی ممنوع)؛ محرک‌های بازسازی:
+  `state`/`ok` در ارسال (Throttle ۳۰۰ms)، پایان انفجار، بازخوانی ۵۵s، بازسازی ۴۸۰s، `hintSeqno`.
+  دو واریز ۱–۲ ثانیه‌ای: پنجرهٔ تلف ۰٫۳–۰٫۵s؛ «نردبان seqno» پیشنهاد شده ولی پیاده نشده.
+- سیاست کلید (تأییدشده در کد): TONAPI = وب‌سوکت ممپول + ارسال BOC؛ Toncenter = seqno/موجودی/خواندن‌ها.
+- `src/watchtower.js`: کلیدهای WS = `TONAPI_WS_KEYS` + بقیهٔ `TONAPI_KEYS` (Set، بدون تکرار).
+- `tools/panel.js`: موجودی TON از **Toncenter** (`getAddressBalance`، چرخش ۳۲ کلید، fallback TONAPI)؛
+  توکن/NFT هر ۳۰ دقیقه و ≤۸ آدرس در تیک (`PANEL.balanceTokenSec`, `balanceTokenPerTick`)؛
+  `SNIPER_BALANCE_SEC` برای override؛ `/events` انواع ready/seqno-changed/ws-* را هم نشان می‌دهد و
+  اگر خالی بود «چرا» را می‌نویسد (فایل نیست / فقط رویداد غیرمهم + توزیع نوع‌ها).
+- تست سندباکس: `/api/status` → `wallets: 56`؛ `/events` با رویداد مصنوعی رندر شد؛ حالت خالی hint داد؛
+  `SNIPER_BALANCE_SEC=300` در لاگ پنل «هر 300s» شد.

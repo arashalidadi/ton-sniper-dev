@@ -109,3 +109,17 @@ logs/status.json → wsDiag   # همان داده برای اسکریپت/پنل
   (بودجهٔ نرخ REST از `KeyBudget`/`Governor` می‌آید.)
 - cooldown در یک فایل محلی است؛ بین چند نمونه روی یک سرور مشترک نیست (هر نمونه فایل خودش را دارد).
 - تعداد کلید Toncenter زیاد است ولی «بی‌نهایت» نیست؛ برای ۱۰ سرور، کلیدها را دستی تقسیم کن.
+
+---
+
+## ۷) جدولِ نهاییِ «چه کسی چه کاری» (این دور)
+
+| کار | کلید |
+|---|---|
+| وب‌سوکت ممپول (تشخیص واریز) | TONAPI: `TONAPI_WS_KEYS` + بقیهٔ `TONAPI_KEYS` |
+| ارسال BOC (شلیک/برداشت) | TONAPI اول، Toncenter پشتیبان |
+| seqno (`runGetMethod`) | **Toncenter** |
+| موجودی/وضعیت (پنل، settle) | **Toncenter** (`getAddressBalance`) |
+| توکن/NFT (پنل) | TONAPI، هر ۳۰ دقیقه، ≤۸ آدرس/تیک |
+
+توضیح کامل: [HOW-IT-WORKS.md](HOW-IT-WORKS.md)

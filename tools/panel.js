@@ -55,7 +55,13 @@ const streams = createStreamManager({ root: path.join(__dirname, '..'), logDir: 
 const BAL = {
   // ۰ = کاملاً خاموش: پنل هیچ درخواست موجودی/جتون/NFT نمی‌زند (فقط وضعیت و لاگ‌ها)
   off: Number(PANEL.balanceRefreshSec) === 0,
-  refreshSec: Number(PANEL.balanceRefreshSec) > 0 ? Number(PANEL.balanceRefreshSec) : 60,
+  //  توکن/NFT از TONAPI خوانده می‌شود (گران) ⇒ پیش‌فرض هر ۳۰ دقیقه و حداکثر ۸ آدرس در هر تیک
+  tokenSec: Number(PANEL.balanceTokenSec) || 1800,
+  tokenPerTick: Math.max(0, PANEL.balanceTokenPerTick === undefined ? 8 : Number(PANEL.balanceTokenPerTick)),
+  //  تازه‌سازی موجودی: SNIPER_BALANCE_SEC از env (پیش‌فرض همان config)
+  refreshSec: Number(process.env.SNIPER_BALANCE_SEC) > 0
+    ? Number(process.env.SNIPER_BALANCE_SEC)
+    : (Number(PANEL.balanceRefreshSec) > 0 ? Number(PANEL.balanceRefreshSec) : 60),
   slices: Math.max(1, PANEL.balanceSlices || 3),
   keys: (PANEL.balanceKeys || []), // شناسه‌های کلید TONAPI برای پنل (خالی = همه)
 };
@@ -137,39 +143,74 @@ async function tonapiGet(pathname, allowNotFound) {
   throw lastErr || new Error('tonapi unreachable');
 }
 
+// —— موجودی TON از Toncenter (۳۲ کلید، سقف بالا) — TONAPI فقط برای توکن/NFT ——
+const TC_KEYS = (cfg.TONCENTER_KEYS || [])
+  .filter((k) => k && (k.net === 'both' || k.net === cfg.NETWORK))
+  .map((k) => k.key);
+let tcIdx = 0;
+let tokenCalls = 0;   // سقف درخواست TONAPI در هر تیک
+
+async function tcBalance(raw) {
+  const n = Math.max(1, TC_KEYS.length);
+  let lastErr = null;
+  for (let t = 0; t < n; t++) {
+    const key = TC_KEYS[tcIdx++ % n];
+    try {
+      const r = await axios.post(cfg.endpoints.toncenterRPC,
+        { id: 1, jsonrpc: '2.0', method: 'getAddressBalance', params: { address: raw } },
+        { headers: key ? { 'X-API-Key': key } : {}, timeout: 8000, validateStatus: () => true });
+      if (r.status === 429 || r.status === 403 || r.status >= 300) { lastErr = new Error('tc ' + r.status); continue; }
+      if (r.data && r.data.ok) return Number(r.data.result) || 0;
+      if (r.data && r.data.error) { lastErr = new Error('tc ' + ((r.data.error && (r.data.error.message || r.data.error.code)) || '?')); continue; }
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('toncenter unreachable');
+}
+
 async function pollAddr(view, v, entry) {
   const addr = view.versions[v];
   const rec = balances.byAddr[addr.friendly] || (balances.byAddr[addr.friendly] = { at: 0, ton: null, jettons: [], nfts: [], err: null });
   try {
-    const raw = addr.raw.replace(':', '%3A');
-    // سه درخواست برای هر آدرس — همین حداقل است (داکیومنت TONAPI):
-    //  • /accounts/{id}          → موجودی TON
-    //  • /accounts/{id}/jettons  → «همهٔ» توکن‌ها در یک درخواست (پاسخ: balances)
-    //  • /accounts/{id}/nfts     → «همهٔ» NFTها در یک درخواست (پاسخ: nft_items)
-    const info = await tonapiGet('/accounts/' + raw);
-    rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
-    try {
-      const jt = await tonapiGet('/accounts/' + raw + '/jettons?limit=1000');
-      // فیلد پاسخ طبق داکیومنت «balances» است (نسخهٔ قبل «jettons» می‌خواند و همیشه خالی می‌افتاد)
-      rec.jettons = ((jt && (jt.balances || jt.jettons)) || []).map((x) => ({
-        balance: Number(x.balance || 0),
-        symbol: x.jetton && (x.jetton.symbol || x.jetton.name) || '?',
-        decimals: Number(x.jetton && x.jetton.decimals) || 0,
-        master: x.jetton && x.jetton.address || null,
-        wallet: x.wallet_address && x.wallet_address.address || null,
-        name: x.jetton && x.jetton.name || null,
-        image: x.jetton && x.jetton.image || null,
-      })).filter((x) => x.balance > 0);
-    } catch (e) { rec.jettons = rec.jettons || []; }
-    try {
-      const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false&limit=1000');
-      rec.nfts = (nf && nf.nft_items || []).map((x) => ({
-        address: x.address,
-        name: (x.metadata && (x.metadata.name || x.metadata['name'])) || 'NFT',
-        image: x.metadata && x.metadata.image || null,
-        collection: x.collection && x.collection.name || null,
-      }));
-    } catch (e) { rec.nfts = rec.nfts || []; }
+    // ۱) موجودی TON از Toncenter (کلیدهای زیاد و سقف بالا) — اگر نشد TONAPI پشتیبان
+    let bal = null;
+    try { bal = await tcBalance(addr.raw); } catch (e) { bal = null; }
+    if (bal === null) {
+      const rawTa = addr.raw.replace(':', '%3A');
+      const info = await tonapiGet('/accounts/' + rawTa);
+      rec.ton = info ? { balance: Number(info.balance || 0), status: info.status } : null;
+    } else {
+      rec.ton = { balance: bal, status: 'active' };
+    }
+    // ۲) توکن/NFT فقط سر موعد و فقط برای آدرسی که موجودی TON دارد (TONAPI گران است)
+    const dueTokens = (Date.now() - (rec.jetAt || 0) > BAL.tokenSec * 1000) &&
+                      rec.ton && rec.ton.balance > 0 && tokenCalls < BAL.tokenPerTick;
+    if (dueTokens) {
+      tokenCalls++;
+      const raw = addr.raw.replace(':', '%3A');
+      try {
+        const jt = await tonapiGet('/accounts/' + raw + '/jettons?limit=1000');
+        // فیلد پاسخ طبق داکیومنت «balances» است
+        rec.jettons = ((jt && (jt.balances || jt.jettons)) || []).map((x) => ({
+          balance: Number(x.balance || 0),
+          symbol: x.jetton && (x.jetton.symbol || x.jetton.name) || '?',
+          decimals: Number(x.jetton && x.jetton.decimals) || 0,
+          master: x.jetton && x.jetton.address || null,
+          wallet: x.wallet_address && x.wallet_address.address || null,
+          name: x.jetton && x.jetton.name || null,
+          image: x.jetton && x.jetton.image || null,
+        })).filter((x) => x.balance > 0);
+      } catch (e) { rec.jettons = rec.jettons || []; }
+      try {
+        const nf = await tonapiGet('/accounts/' + raw + '/nfts?indirect_ownership=false&limit=1000');
+        rec.nfts = (nf && nf.nft_items || []).map((x) => ({
+          address: x.address,
+          name: (x.metadata && (x.metadata.name || x.metadata['name'])) || 'NFT',
+          image: x.metadata && x.metadata.image || null,
+          collection: x.collection && x.collection.name || null,
+        }));
+      } catch (e) { rec.nfts = rec.nfts || []; }
+      rec.jetAt = Date.now();
+    }
     rec.at = Date.now();
     rec.err = null;
   } catch (e) {
@@ -212,6 +253,7 @@ function recentActiveAddrs() {
 async function pollTick() {
   if (polling) return;
   polling = true;
+  tokenCalls = 0;
   try {
     const st = readStatus();
     if (!burstActive(st)) {
@@ -301,14 +343,30 @@ function safeHref(u) { return /^https:\/\/[a-z0-9.-]+(\/|$)/i.test(String(u)) ? 
 function readEvents(n) {
   const file = path.join(LOGDIR, 'watchtower-' + cfg.NETWORK + '.jsonl');
   const keep = new Set(['deposit', 'deposit-ack', 'deposit-locked', 'withdrawn', 'no-withdrawal',
-    'refire', 'burst-summary', 'burst-abort', 'ws-degraded', 'ws-dead-warning', 'withdraw-done',
-    'withdraw-failed', 'withdraw-arm', 'ready', 'pool-error']);
-  const rows = tailJsonl(file).filter((r) => keep.has(r.type)).slice(-Math.max(1, Math.min(500, n)));
-  return rows.map((r) => {
+    'refire', 'burst-summary', 'burst-abort', 'ws-degraded', 'ws-recovered', 'ws-dead-warning',
+    'withdraw-done', 'withdraw-failed', 'withdraw-arm', 'withdraw-armed', 'withdraw-fire',
+    'ready', 'pools-ready', 'pool-error', 'seqno-changed', 'seqno-refresh']);
+  const all = tailJsonl(file);
+  const picked = all.filter((r) => keep.has(r.type)).slice(-Math.max(1, Math.min(500, n)));
+  const rows = picked.map((r) => {
     const w = walletsView.find((x) => x.id === r.walletId);
     const a = w && w.versions && w.versions[r.version];
     return { ...r, friendly: a ? a.friendly : '' };
   }).reverse();
+  //  اگر خالی بود، دقیقاً بگو چرا (فایل نیست؟ هست ولی هیچ واقعهٔ مهمی ثبت نشده؟)
+  let hint = '';
+  if (!rows.length) {
+    let exists = false, size = 0;
+    try { const st = fs.statSync(file); exists = true; size = st.size; } catch (e) {}
+    const count = {};
+    for (const r of all) count[r.type] = (count[r.type] || 0) + 1;
+    const summary = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 8)
+      .map(([k, v]) => `${k}×${v}`).join(' · ') || '—';
+    hint = !exists
+      ? `فایل رویدادها ساخته نشده: ${file} — یعنی واتچ‌تاور هنوز چیزی ثبت نکرده (یا بالا نیامده).`
+      : `فایل هست (${(size / 1024).toFixed(1)}KB، ${all.length} خط) ولی هنوز واریز/شلیک/برداشتی ثبت نشده. توزیع خط‌های آخر: ${summary}`;
+  }
+  return { rows, hint, file, total: all.length };
 }
 
 function esc(s) {
@@ -955,7 +1013,8 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
   // ---------- صفحهٔ رویدادها (واریز/انفجار/برداشت) با لینک اکسپلورر ----------
   if (url.pathname === '/events') {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
-    const rows = readEvents(Number(url.searchParams.get('n')) || 60);
+    const ev = readEvents(Number(url.searchParams.get('n')) || 60);
+    const rows = ev.rows;
     const base = (NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com');
     let html = '';
     for (const e of rows) {
@@ -974,6 +1033,7 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
 table{border-collapse:collapse;width:100%}td,th{border:1px solid #30363d;padding:6px;font-size:12px;text-align:right}
 .ok{color:#3fb950}.bad{color:#f85149}.dim{color:#8b949e}.mono{font-family:monospace;direction:ltr}</style>
 <h2>📜 آخرین رویدادها (${rows.length})</h2>
+${ev.hint ? `<p class="dim">${esc(ev.hint)}</p>` : ''}
 <table><tr><th>زمان</th><th>نوع</th><th>ولت/کلید</th><th>نسخه</th><th>مبلغ</th><th>آدرس</th><th>جزئیات</th></tr>
 ${html || '<tr><td colspan="7" class="dim">هیچ رویدادی در لاگ نیست</td></tr>'}</table>
 <p><a href="/">بازگشت به پنل</a></p></body></html>`);
