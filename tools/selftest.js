@@ -288,6 +288,21 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
 
+    //  «دو فایل + یک دستور»: ابزارهای نصب سالم و به‌هم‌پیوسته‌اند
+    {
+      const up = path.join(__dirname, '..', 'deploy', 'up.sh');
+      const tpl = path.join(__dirname, '..', 'deploy', 'env.template');
+      const pf = path.join(__dirname, 'preflight.js');
+      ok(fs.existsSync(up) && fs.readFileSync(up, 'utf8').includes('preflight.js'),
+        'up.sh: بدون فلگ، preflight را صدا می‌زند');
+      ok(fs.existsSync(tpl) && /SNIPER_INSTANCE=|PANEL_TOKEN=/.test(fs.readFileSync(tpl, 'utf8')),
+        'env.template: خطوط لازم را دارد');
+      ok(fs.existsSync(pf), 'preflight.js موجود است');
+      //  ctl.sh باید محافظ PID داشته باشد (باگ kill: -PID)
+      const ctl = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'ctl.sh'), 'utf8');
+      ok(ctl.includes('pid_ok') && ctl.includes('kill_tree'), 'ctl.sh: PID غیرعددی امن است (pid_ok/kill_tree)');
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),

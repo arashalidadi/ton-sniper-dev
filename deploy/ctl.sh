@@ -25,11 +25,21 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
 UNIT_EXISTS=0
 command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/ton-sniper.service ] && UNIT_EXISTS=1
 
+
+#  ── ابزار امن: فقط PID عددی؛ هم گروه پروسه، هم خودش، هم فرزندان
+pid_ok() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+kill_tree() {
+  local pid="$1" sig="${2:-TERM}"
+  pid_ok "$pid" || return 0
+  kill -"$sig" -"$pid" 2>/dev/null || kill -"$sig" "$pid" 2>/dev/null || true
+}
+alive() { pid_ok "${1:-}" && kill -0 "$1" 2>/dev/null; }
+
 svc_state() {
   if [ "$UNIT_EXISTS" = "1" ]; then
     systemctl is-active ton-sniper 2>/dev/null || true
   else
-    if [ -f runtime/pid ] && kill -0 "$(cat runtime/pid)" 2>/dev/null; then echo active; else echo inactive; fi
+    if [ -f runtime/pid ] && alive "$(tr -dc '0-9' < runtime/pid 2>/dev/null)"; then echo active; else echo inactive; fi
   fi
 }
 
@@ -56,7 +66,7 @@ do_status() {
   local ppid_="—" pst="خاموش"
   if [ -f runtime/panel.pid ]; then
     ppid_="$(cat runtime/panel.pid 2>/dev/null || echo '—')"
-    kill -0 "$ppid_" 2>/dev/null && pst="روشن"
+    alive "$ppid_" && pst="روشن"
   fi
   echo "پنل: PID $ppid_ | $pst | پورت ${PANEL_PORT:-8899}"
   [ -f runtime/last-error.txt ] && echo "آخرین خطا: $(tail -1 runtime/last-error.txt)"
@@ -75,16 +85,43 @@ do_panel() {
 
 do_stop() {
   if [ "$UNIT_EXISTS" = "1" ]; then
-    systemctl stop ton-sniper 2>/dev/null || sudo -n systemctl stop ton-sniper 2>/dev/null || { echo "✗ نشد"; exit 1; }
+    systemctl stop ton-sniper 2>/dev/null || sudo -n systemctl stop ton-sniper 2>/dev/null || { echo "✗ نشد (systemd)"; exit 1; }
     echo "■ متوقف شد (systemd)"; return
   fi
+  local stopped=0 old=""
   if [ -f runtime/pid ]; then
-    local old; old="$(cat runtime/pid)"
-    kill -TERM -"$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || true
-    sleep 1
-    kill -KILL -"$old" 2>/dev/null || kill -KILL "$old" 2>/dev/null || true
+    old="$(tr -dc '0-9' < runtime/pid 2>/dev/null)"
+    if alive "$old"; then
+      kill_tree "$old" TERM; sleep 1
+      alive "$old" && { kill_tree "$old" KILL; sleep 1; }
+      alive "$old" || stopped=1
+    fi
     rm -f runtime/pid
-    [ -f runtime/panel.pid ] && kill "$(cat runtime/panel.pid)" 2>/dev/null && rm -f runtime/panel.pid
+  fi
+  #  هر پروسهٔ باقی‌ماندهٔ این نصب (پنل/واتچ‌تاور/سرو) را هم ببند
+  local pat pids
+  for pat in "node.*src/watchtower.js" "node.*tools/panel.js" "bash.*deploy/serve.sh"; do
+    pids="$(pgrep -f "$pat" 2>/dev/null | tr '\n' ' ' || true)"
+    for p in $pids; do
+      # فقط پروسه‌هایی که cwd یا cmdline‌شان به همین پوشه اشاره دارد
+      if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q "$ROOT" || \
+         [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$ROOT" ]; then
+        kill_tree "$p" TERM; stopped=1
+      fi
+    done
+  done
+  sleep 1
+  #  تأیید نهایی
+  local left=0
+  for pat in "node.*src/watchtower.js" "node.*tools/panel.js"; do
+    for p in $(pgrep -f "$pat" 2>/dev/null || true); do
+      if [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$ROOT" ]; then left=$((left+1)); kill_tree "$p" KILL; fi
+    done
+  done
+  rm -f runtime/panel.pid
+  if [ "$left" -gt 0 ]; then
+    echo "■ متوقف شد (nohup) — $left پروسهٔ سرسخت با KILL بسته شد"
+  elif [ "$stopped" = "1" ]; then
     echo "■ متوقف شد (nohup)"
   else
     echo ".چیزی در حال اجرا نبود"
@@ -108,11 +145,12 @@ do_restart() {
     else echo "✗ نشد؛ دستی بزن: sudo systemctl restart ton-sniper"; exit 1; fi
   else
     if [ -f runtime/pid ]; then
-      local old; old="$(cat runtime/pid)"
+      local old; old="$(tr -dc '0-9' < runtime/pid 2>/dev/null)"
       #  منفی = کل گروه پروسه (setsid) ⇒ پنل هم بسته می‌شود، وگرنه پورت آزاد نمی‌شود
-      kill -TERM -"$old" 2>/dev/null || kill -TERM "$old" 2>/dev/null || true
-      for _ in $(seq 1 25); do kill -0 "$old" 2>/dev/null || break; sleep 0.3; done
-      kill -KILL -"$old" 2>/dev/null || kill -KILL "$old" 2>/dev/null || true
+      kill_tree "$old" TERM
+      for _ in $(seq 1 25); do alive "$old" || break; sleep 0.3; done
+      alive "$old" && kill_tree "$old" KILL
+      rm -f runtime/pid
     fi
     #  باقی‌ماندهٔ پنل (اگر pid جدا مانده بود)
     if [ -f runtime/panel.pid ]; then

@@ -27,6 +27,7 @@
 #   --ctl-token X       توکن کنترل برای «بات ناوگان» (پیش‌فرض: تصادفی، در .env ذخیره می‌شود)
 #   --panel-token X     توکن لینک پنل (پیش‌فرض: مقدار داخل config.js)
 #   --mode production|dev   شبکه (پیش‌فرض production=مین‌نت)
+#   --reset-env         .env قبلی را نادیده بگیر و از صفر بساز (برای شروع تمیز)
 #   --no-service      بدون systemd (فقط nohup)
 #   --dry             فقط نشان بده چه می‌کند (بدون تغییر)
 set -euo pipefail
@@ -41,7 +42,7 @@ BRANCH_DEFAULT="arena/89d8054c-ton-sniper-dev"
 DIR="$HOME/sniper"
 REPO="$REPO_DEFAULT"
 BRANCH="$BRANCH_DEFAULT"
-TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""; PANEL_TOKEN_ARG=""; SNIPER_MODE_ARG=""
+TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""; PANEL_TOKEN_ARG=""; SNIPER_MODE_ARG=""; RESET_ENV=0
 SERVICE=1; DRY=0
 
 while [ $# -gt 0 ]; do
@@ -58,6 +59,7 @@ while [ $# -gt 0 ]; do
     --ctl-token) CTL="$2"; shift 2 ;;
     --panel-token) PANEL_TOKEN_ARG="$2"; shift 2 ;;
     --mode) SNIPER_MODE_ARG="$2"; shift 2 ;;
+    --reset-env) RESET_ENV=1; shift ;;
     --no-service) SERVICE=0; shift ;;
     --dry) DRY=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
@@ -149,7 +151,12 @@ ENV_FILE="$DIR/.env"
 if [ "$DRY" = "1" ]; then
   say "   [dry] نوشتن $ENV_FILE"
 else
-  [ -f "$ENV_FILE" ] && cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%s)" && say "  بکاپ .env قبلی گرفته شد"
+  if [ -f "$ENV_FILE" ]; then
+    cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%s)" && say "  بکاپ .env قبلی گرفته شد"
+    if [ "$RESET_ENV" = "1" ]; then
+      rm -f "$ENV_FILE".bak-*; say "  --reset-env: .env از صفر ساخته می‌شود (بکاپ نگه داشته نشد)"
+    fi
+  fi
   {
     echo "# ton-sniper — تنظیمات همین سرور (این فایل در گیت نیست)"
     echo "SNIPER_INSTANCE=$INSTANCE"
@@ -166,13 +173,25 @@ else
   } > "$ENV_FILE.new"
   #  کلیدهایی که در .env قبلی بود ولی این‌جا ست نشده‌اند (SNIPER_WALLETS، SNIPER_TA_KEYS، SNIPER_MODE، …) حفظ می‌شوند
   OLD_ENV="$(ls -t "$ENV_FILE".bak-* 2>/dev/null | head -1 || true)"
+  [ "$RESET_ENV" = "1" ] && OLD_ENV=""
   if [ -n "$OLD_ENV" ] && [ -f "$OLD_ENV" ]; then
+    KEPT=""
     while IFS= read -r line; do
       case "$line" in ''|'#'*) continue ;; esac
       k="${line%%=*}"
-      grep -q "^$k=" "$ENV_FILE.new" || printf '%s\n' "$line" >> "$ENV_FILE.new"
+      if ! grep -q "^$k=" "$ENV_FILE.new"; then
+        printf '%s\n' "$line" >> "$ENV_FILE.new"
+        KEPT="$KEPT $k"
+      fi
     done < "$OLD_ENV"
-    say "  ✓ کلیدهای سفارشی .env قبلی حفظ شد"
+    [ -n "$KEPT" ] && say "  ✓ از .env قبلی حفظ شد:$KEPT"
+    case " $KEPT " in
+      *" SNIPER_WALLETS "*) say "  ! توجه: SNIPER_WALLETS از .env قبلی آمده ⇒ فقط همان ولت‌ها اجرا می‌شوند."
+                            say "    برای همهٔ ولت‌ها: خط SNIPER_WALLETS را از .env پاک کن و ری‌استارت." ;;
+    esac
+    case " $KEPT " in
+      *" SNIPER_DEST_MODE "*) say "  ! SNIPER_DEST_MODE از .env قبلی حفظ شد (اگر --dest داده بودی، همان اولویت دارد)." ;;
+    esac
   fi
   mv "$ENV_FILE.new" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
@@ -184,7 +203,8 @@ fi
 step "اجرای دائمی"
 #  اگر از قبل در حال اجرا بود، بعد از آپدیت باید ری‌استارت شود وگرنه کد قبلی می‌ماند
 WAS_RUNNING=0
-if [ -f "$DIR/runtime/pid" ] && kill -0 "$(cat "$DIR/runtime/pid" 2>/dev/null)" 2>/dev/null; then WAS_RUNNING=1; fi
+RUNPID="$(tr -dc '0-9' < "$DIR/runtime/pid" 2>/dev/null || true)"
+if [ -n "$RUNPID" ] && kill -0 "$RUNPID" 2>/dev/null; then WAS_RUNNING=1; fi
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ton-sniper 2>/dev/null; then WAS_RUNNING=1; fi
 START_SCRIPT="$DIR/deploy/run-nohup.sh"
 if [ "$DRY" = "1" ]; then
@@ -241,7 +261,8 @@ if [ "$DRY" != "1" ]; then
     say "  ✗ پنل روی پورت $PORT جواب نداد — لاگ: tail -20 $DIR/logs/panel.log"
     tail -5 "$DIR/logs/panel.log" 2>/dev/null | sed 's/^/    /' || true
   fi
-  if [ -f "$DIR/runtime/pid" ] && kill -0 "$(cat "$DIR/runtime/pid")" 2>/dev/null; then
+  RUNPID2="$(tr -dc '0-9' < "$DIR/runtime/pid" 2>/dev/null || true)"
+  if [ -n "$RUNPID2" ] && kill -0 "$RUNPID2" 2>/dev/null; then
     say "  ✓ واتچ‌تاور در حال اجراست (PID $(cat "$DIR/runtime/pid"))"
   else
     say "  ✗ واتچ‌تاور بالا نیامد — لاگ: tail -20 $DIR/logs/stdout.log"

@@ -375,3 +375,18 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
   تأیید `/healthz`. تست واقعی در سندباکس: کلون→نصب→اجرا→healthz سبز→stop (پورت 18999).
 - `install.sh`: `--panel-token` و `--mode` (production|dev) اضافه شد؛ `.env` همیشه `SNIPER_MODE` دارد.
 - مسیر کاربر: `~/wallet` با `sniper-secrets/` داخلش ⇒ کلون در `~/wallet/app`، `--secrets ~/wallet/sniper-secrets`.
+
+## ۸ت) «دو فایل + یک دستور» (این دور)
+
+- **علت «۳۸ ولت در پنل»**: `SNIPER_WALLETS` در `.env` قدیمی مانده بود ⇒ پنل/واتچ‌تاور فیلتر می‌کنند.
+  با `.env` بدون آن خط: `/api/status` → `wallets: 56` و لاگ «پنل: 56 ولت شناخته شد» (تست شد با کانفیگ خود کاربر).
+- `tools/preflight.js` (جدید): گزارش خوانا (شبکه/ولت‌ها/۲۴-۱۲ کلمه/خزانه/مقصد/کلیدها/.env/بات/shard) با کد خروج ۱ روی مانع.
+- `deploy/up.sh` (جدید): بدون هیچ فلگ — بررسی دو فایل، ساخت `.env` از `deploy/env.template` (توکن‌های تصادفی)،
+  `npm ci`، preflight، اجرا/ری‌استارت (systemd یا nohup)، انتظار `/healthz`، چاپ لینک پنل.
+  دستورهای `status|stop|logs|panel|reset-env|fix-shard` هم دارد.
+- `deploy/env.template` (جدید): ۹ خط کافی با توضیح؛ بقیه کامنت.
+- `deploy/ctl.sh`: `pid_ok`/`kill_tree`/`alive` — PID غیرعددی دیگر `kill: -PID` نمی‌دهد؛ `stop` پروسه‌های
+  سرگردانِ همین پوشه را (با `/proc/PID/cwd`) هم می‌بندد و نتیجه را تأیید می‌کند.
+- `deploy/install.sh`: `--reset-env`، گزارش کلیدهای حفظ‌شدهٔ `.env` + هشدار `SNIPER_WALLETS`، محافظ PID.
+- `deploy/serve.sh`: پورت صریح env بر `.env` اولویت دارد (`PANEL_PORT=9000 bash deploy/up.sh`) و پنل سرگردان را می‌بندد.
+- `docs/TWO-FILES.md`: شکل دقیق دو فایل + چک‌لیست ۴ مرحله‌ای + جدول عیب‌یابی (۳۸ ولت / stop.sh / بدون اعلان).
