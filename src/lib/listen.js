@@ -39,6 +39,7 @@ class Listeners {
     this.echoGuardMs = opts.echoGuardMs;
     this.dedupMs = opts.dedupMs;
     this.isFired = opts.isFired;
+    this.states = opts.states || null;   // AddrStates: حافظهٔ زنده (seqno/موجودی) از استریم
     this.wsAlive = 0;
     this.events = 0;
     this.msgCount = 0;
@@ -382,8 +383,45 @@ class Listeners {
     };
   }
 
+  /**
+   * استخراج «وضعیت آدرس» از هر پیام استریم (بدون درخواست شبکه):
+   *   • اگر آبجکت seqno/balance داشته باشد ⇒ همان مقدار
+   *   • اگر تراکنشی با out_msgs برای آدرسی باشد که ما می‌شناسیم ⇒ seqno+1 (پیام ما/رقیب)
+   * این تابع هیچ‌وقت throw نمی‌کند؛ فقط در صورت وجود this.states کار می‌کند.
+   */
+  _absorb(obj, depth) {
+    if (!this.states || !obj || typeof obj !== 'object' || depth > 6) return;
+    const rawOf = (x) => {
+      if (!x) return null;
+      let a = x;
+      if (typeof x === 'object') a = x.address || x.account || x.src || x.source || null;
+      if (typeof a !== 'string') return null;
+      if (!a.includes(':') && !/^[A-Za-z0-9_-]{40,}$/.test(a)) return null;
+      const h = this._norm(a);
+      return this.addrMap.has(h) ? h : null;
+    };
+    // (الف) seqno/balance مستقیم روی آبجکت
+    const self = rawOf(obj.address || obj.account || obj.src);
+    if (self) {
+      if (obj.seqno !== undefined && obj.seqno !== null) this.states.setSeqno(self, Number(obj.seqno), 'ws-direct');
+      if (obj.balance !== undefined && obj.balance !== null) this.states.setBalance(self, Number(obj.balance), 'ws-direct');
+    }
+    // (ب) تراکنشِ خروجی از یکی از آدرس‌های ما ⇒ seqno+1
+    const outs = obj.out_msgs || obj.outMessages;
+    if (self && Array.isArray(outs) && outs.length) {
+      const hash = obj.hash || obj.transaction_id || obj.tx_hash || obj.lt || null;
+      this.states.bumpSeqno(self, 'ws-out', hash ? String(hash) : null);
+      this.states.noteTx(self, { out: outs.length });
+    }
+    for (const k of Object.keys(obj)) {
+      if (k === 'in_msg' || k === 'out_msgs' || k === 'inMessage' || k === 'outMessages') continue;
+      const child = obj[k];
+      if (child && typeof child === 'object') this._absorb(child, depth + 1);
+    }
+  }
+
   /** جستجوی شکل واریز: in_msg به ولت ما، value>0، بدون out_msgs */
-  _handleTc(obj) { this._tcWalk(obj, 0); }
+  _handleTc(obj) { this._tcWalk(obj, 0); this._absorb(obj, 0); }
   _tcWalk(obj, depth) {
     if (!obj || typeof obj !== 'object' || depth > 6) return;
     const inMsg = obj.in_msg || obj.inMessage;

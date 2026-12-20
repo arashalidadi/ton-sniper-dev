@@ -36,6 +36,7 @@ const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
 const { KeyHealth } = require('./lib/keyhealth');
+const { AddrStates } = require('./lib/addrstates');
 const { execFile, spawn } = require('child_process');
 
 const NET = cfg.NETWORK;
@@ -158,6 +159,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
 
   const logj = createJsonl(path.join(__dirname, '..', 'logs', `watchtower-${NET}.jsonl`));
+  //  حافظهٔ زندهٔ آدرس‌ها: seqno/موجودی از استریم — درخواست شبکه فقط در بوت (اصل کاری)
+  const states = new AddrStates({ net: NET, dir: path.join(__dirname, '..', 'runtime'), logj });
   const pools = new Map(); // walletId|version -> BocPool
   let poolsReady = 0;
   for (const w of cfg.WALLETS) {
@@ -179,7 +182,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         rpc,
         logj,
         activeMs: cfg.STABILITY.POOL.activeMs,
-        seqnoRecheckMs: S.POOL.seqnoRecheckMs,
+        //  وقتی استریم Toncenter وصل است، seqno از «حافظهٔ زنده» می‌آید ⇒ بازخوانی دوره‌ای خاموش
+        seqnoRecheckMs: cfg.endpoints && cfg.endpoints.toncenterWS ? 0 : S.POOL.seqnoRecheckMs,
         bootJitterMs: S.POOL.bootJitterMs,
         onReady: (tag, size, target) => {
           if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
@@ -188,6 +192,19 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       pools.set(key, pool);
     }
   }
+  //  آدرس raw → استخر: seqno تازهٔ استریم مستقیماً همان استخر را بازسازی می‌کند
+  const poolByRaw = new Map();
+  for (const [, m] of addrMap) {
+    const key = `${m.walletId}|${m.version}`;
+    const pl = pools.get(key);
+    if (pl && m.raw && !poolByRaw.has(m.raw)) poolByRaw.set(m.raw, pl);
+  }
+  states.onSeqno((raw, n, meta) => {
+    const pl = poolByRaw.get(raw);
+    if (pl) pl.applySeqno(n, 'ws:' + (meta && meta.reason));
+  });
+  states.onBalance(() => { /* پنل از status.json می‌خواند */ });
+
   for (const [, p] of pools) p.start();
 
   console.log(`  ولت‌ها (${walletRows.length}) — گوش‌دادن روی ${listenCount} آدرس:`);
@@ -366,6 +383,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log(`  کلیدهای WS: TONAPI=${taWsList.map((k) => k.id).join(',') || '—'} | Toncenter=${tcWsList.map((k) => k.id).join(',') || '—'}`);
 
   const listeners = new Listeners({
+    states,
     net: NET,
     endpoints: cfg.endpoints,
     addrMap,
@@ -543,6 +561,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         poolAgeS: pools.size ? Math.round(Math.max(0, ...[...pools.values()].map((p) => Date.now() - (p.lastRebuild || Date.now()))) / 1000) : 0,
       }),
       competitor: competitor.summary(),
+      //  موجودی/seqno همهٔ آدرس‌ها از استریم (پنل بدون هیچ درخواست REST می‌خواند)
+      addrState: states.snapshot(),
+      addrKnown: states.map.size,
     }),
     alerts,
   });

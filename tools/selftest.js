@@ -288,6 +288,26 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
 
+    //  AddrStates: حافظهٔ زندهٔ آدرس‌ها (seqno/موجودی از استریم، ذخیره روی دیسک)
+    {
+      const { AddrStates } = require('../src/lib/addrstates');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'addr-'));
+      const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      const raw = '0:' + 'a'.repeat(64);
+      let got = 0;
+      st.onSeqno((r, n) => { got = n; });
+      ok(st.setSeqno(raw, 5, 'test') && got === 5, 'AddrStates: seqno ثبت و به مشترک اعلام می‌شود');
+      ok(st.setSeqno(raw, 5, 'dup') === false, 'AddrStates: seqno تکراری/عقب‌رفت پذیرفته نمی‌شود');
+      ok(st.bumpSeqno(raw, 'ws-out', 'tx1') && st.get(raw).seqno === 6, 'AddrStates: هر تراکنش خروجی seqno+1');
+      ok(st.bumpSeqno(raw, 'ws-out', 'tx1') === false, 'AddrStates: همان تراکنش دوباره شمرده نمی‌شود');
+      st.setBalance(raw, 2e9, 'ws');
+      st.flush();
+      const st2 = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      ok(st2.get(raw) && st2.get(raw).seqno === 6 && st2.get(raw).balance === 2e9,
+        'AddrStates: اسنپ‌شات روی دیسک می‌ماند (ری‌استارت)');
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
     //  «دو فایل + یک دستور»: ابزارهای نصب سالم و به‌هم‌پیوسته‌اند
     {
       const up = path.join(__dirname, '..', 'deploy', 'up.sh');

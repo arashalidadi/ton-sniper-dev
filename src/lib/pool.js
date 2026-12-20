@@ -196,6 +196,25 @@ class BocPool {
     return true;
   }
 
+  /**
+   * seqno تازه از استریم (بدون هیچ درخواست شبکه).
+   * اگر استخر با seqno قدیمی پر شده باشد ⇒ بازسازی فوری. این همان «حافظهٔ زنده» است
+   * که جای بازخوانی دوره‌ایِ seqno را می‌گیرد.
+   */
+  applySeqno(n, reason) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v < 0) return false;
+    if (this.seqnoKnown && v <= this.seqnoCache) return false;
+    const prev = this.seqnoKnown ? this.seqnoCache : null;
+    this.seqnoCache = v;
+    this.seqnoKnown = true;
+    this.lastSeqnoAt = Date.now();
+    this.neverExpire = v === 0;
+    if (this.logj) this.logj.write({ type: 'seqno-ws', tag: this.tag, from: prev, to: v, reason: reason || 'ws', ts: Date.now() });
+    this.rebuild(reason || 'ws-seqno');
+    return true;
+  }
+
   /** بازسازی کامل — بعد از پایان انفجار یا تغییر وضعیت اکانت */
   rebuild(reason) {
     this.lastRebuild = Date.now();

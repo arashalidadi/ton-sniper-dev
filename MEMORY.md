@@ -406,3 +406,17 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
   اگر خالی بود «چرا» را می‌نویسد (فایل نیست / فقط رویداد غیرمهم + توزیع نوع‌ها).
 - تست سندباکس: `/api/status` → `wallets: 56`؛ `/events` با رویداد مصنوعی رندر شد؛ حالت خالی hint داد؛
   `SNIPER_BALANCE_SEC=300` در لاگ پنل «هر 300s» شد.
+
+## ۸ح) اصل «درخواست فقط در بوت» + حافظهٔ زندهٔ آدرس‌ها (این دور)
+
+- `src/lib/addrstates.js` (جدید): نگه‌داشتن seqno/balance/tx هر آدرس از استریم، ذخیره در
+  `runtime/addr-state-<net>.json` (debounce ۵s، atomic)، رویدادهای `onSeqno/onBalance/onTx`.
+- `listen.js`: `_absorb()` روی هر پیام Toncenter/TONAPI — `seqno`/`balance` مستقیم، و هر تراکنشِ
+  خروجی از آدرس ما ⇒ `bumpSeqno(+1)` با dedupe روی هش تراکنش.
+- `pool.js`: `applySeqno(n)` — seqno تازه از استریم، بازسازی فوری BOC بدون REST.
+- `watchtower.js`: `AddrStates` ساخته و به Listeners داده می‌شود؛ map `raw→pool` و
+  `states.onSeqno → pool.applySeqno`؛ `seqnoRecheckMs=0` وقتی `endpoints.toncenterWS` هست؛
+  `status.json` حالا `addrState` و `addrKnown` دارد.
+- `tools/panel.js`: `mergeAddrState(status)` — موجودی/seqno از استریم (نشان ⚡) بدون REST؛
+  REST فقط اسکن اولیه/آدرس بی‌داده. تست: status مصنوعی ⇒ پنل `balance` و `seqno 12` را نشان داد.
+- selftest: ۵ بررسی جدید AddrStates (ثبت/تکرار/‎+1/dedupe/اسنپ‌شات).

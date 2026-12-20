@@ -256,6 +256,7 @@ async function pollTick() {
   tokenCalls = 0;
   try {
     const st = readStatus();
+    mergeAddrState(st);            // موجودی/seqno از استریم (بدون درخواست)
     if (!burstActive(st)) {
       const urgent = recentActiveAddrs(); // آدرس‌های فعال اخیر => تازه‌سازی فوری
       // فقط یک نوبت از کل آدرس‌ها را هر بار تازه می‌کنیم (سربار کم؛ مکث در انفجار)
@@ -315,8 +316,35 @@ function tailFromFile(file, bytes, max) {
   } catch (e) { return []; }
 }
 
+/**
+ * موجودی‌ها را با «حافظهٔ زندهٔ» واتچ‌تاور (status.addrState) ادغام می‌کند.
+ * چرا: اصل کاری «درخواست فقط در بوت» است؛ بعد از آن seqno/موجودی از استریم Toncenter می‌آید.
+ * پنل مقدار استریم را نشان می‌دهد و REST فقط برای آدرس‌هایی می‌زند که هیچ داده‌ای ندارند.
+ */
+function mergeAddrState(status) {
+  const st = status && status.addrState;
+  if (!st) return 0;
+  let n = 0;
+  for (const view of walletsView) {
+    for (const v of Object.keys(view.versions || {})) {
+      const a = view.versions[v];
+      const live = st[a.raw];
+      if (!live) continue;
+      const rec = balances.byAddr[a.friendly] || (balances.byAddr[a.friendly] = { at: 0, ton: null, jettons: [], nfts: [], err: null });
+      if (live.balance !== null && live.balance !== undefined && (!rec.ton || live.at > (rec.at || 0))) {
+        rec.ton = { balance: Number(live.balance), status: 'stream' };
+        rec.at = live.at || Date.now();
+        n++;
+      }
+      if (live.seqno !== null && live.seqno !== undefined) rec.seqno = live.seqno;
+    }
+  }
+  return n;
+}
+
 function apiPayload() {
   const status = readStatus();
+  mergeAddrState(status);
   const net = status && status.net ? status.net : (cfg.NETWORK || 'testnet');
   const events = tailFromFile(path.join(LOGDIR, `watchtower-${net}.jsonl`));
   const sums = events.filter((e) => e.type === 'burst-summary');
@@ -670,7 +698,10 @@ function renderWallets(d) {
         + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
       if (!b) cell += '<div class="dim sec">…</div>';
       else {
-        cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>' + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
+        cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>'
+          + (b.ton && b.ton.status === 'stream' ? ' <span class="sec" title="از استریم Toncenter — بدون درخواست REST">⚡</span>' : '')
+          + (b.seqno !== undefined && b.seqno !== null ? ' <span class="dim sec">seqno ' + esc(b.seqno) + '</span>' : '')
+          + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
         for (const j of (b.jettons||[])) {
           if (j.balance > 0) cell += '<div class="jrow"><span class="badge">' + esc(j.symbol) + ': <b>' + esc(fmtTok(j.balance, j.decimals)) + '</b></span>' +
             '<button class="wdr" onclick="doWithdraw(' + regCmd({walletId:w.id, version:v, kind:'jetton', master:j.master, jettonWallet:j.wallet, symbol:j.symbol, decimals:j.decimals, balance:j.balance}) + ')">برداشت</button></div>';
