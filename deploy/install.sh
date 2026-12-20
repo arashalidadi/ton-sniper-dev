@@ -26,6 +26,7 @@
 #   --wallets W39,W40   فقط این ولت‌ها (خالی = همه)
 #   --ctl-token X       توکن کنترل برای «بات ناوگان» (پیش‌فرض: تصادفی، در .env ذخیره می‌شود)
 #   --panel-token X     توکن لینک پنل (پیش‌فرض: مقدار داخل config.js)
+#   --mode production|dev   شبکه (پیش‌فرض production=مین‌نت)
 #   --no-service      بدون systemd (فقط nohup)
 #   --dry             فقط نشان بده چه می‌کند (بدون تغییر)
 set -euo pipefail
@@ -40,7 +41,7 @@ BRANCH_DEFAULT="arena/89d8054c-ton-sniper-dev"
 DIR="$HOME/sniper"
 REPO="$REPO_DEFAULT"
 BRANCH="$BRANCH_DEFAULT"
-TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""; PANEL_TOKEN_ARG=""
+TOKEN=""; CHAT=""; INSTANCE=""; PORT="8899"; DEST="single"; WALLETS=""; CTL=""; PANEL_TOKEN_ARG=""; SNIPER_MODE_ARG=""
 SERVICE=1; DRY=0
 
 while [ $# -gt 0 ]; do
@@ -56,6 +57,7 @@ while [ $# -gt 0 ]; do
     --wallets) WALLETS="$2"; shift 2 ;;
     --ctl-token) CTL="$2"; shift 2 ;;
     --panel-token) PANEL_TOKEN_ARG="$2"; shift 2 ;;
+    --mode) SNIPER_MODE_ARG="$2"; shift 2 ;;
     --no-service) SERVICE=0; shift ;;
     --dry) DRY=1; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
@@ -151,6 +153,7 @@ else
   {
     echo "# ton-sniper — تنظیمات همین سرور (این فایل در گیت نیست)"
     echo "SNIPER_INSTANCE=$INSTANCE"
+    echo "SNIPER_MODE=${SNIPER_MODE_ARG:-production}"
     [ -n "$TOKEN" ] && echo "TG_BOT_TOKEN=$TOKEN"
     [ -n "$CHAT" ] && echo "TG_CHAT_ID=$CHAT"
     echo "TG_POLL=1"

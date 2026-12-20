@@ -367,3 +367,11 @@ Toncenter). محدودیت کلیدها دو نوع است: IP-limited (از ی�
   سقف ۰٫۲، `--dest single` در پنجرهٔ تست، بدون تغییر کد/سید) ج) چک‌لیست پنل برای خودِ کاربر.
 - `deploy/install.sh`: گزینهٔ جدید `--panel-token` (توکن پنل را از فایل بدهد، نه از config).
 - پاسخ به سؤال «فقط .env کافی است؟»: نه — `config.js` روی هر سرور لازم است؛ .env فقط هویت/توکن/پورت/مقصد.
+
+## ۸س) bootstrap و اجرای دستی روی سرور کاربر
+
+- `deploy/bootstrap.sh` (جدید): کلون/به‌روزرسانی برنچ + کپی `config.js` از پوشهٔ سکرت (۶۰۰، بکاپ) +
+  `upgrade-config` در صورت قدیمی بودن + خواندن `PANEL_TOKEN` از فایل + اجرای `install.sh` +
+  تأیید `/healthz`. تست واقعی در سندباکس: کلون→نصب→اجرا→healthz سبز→stop (پورت 18999).
+- `install.sh`: `--panel-token` و `--mode` (production|dev) اضافه شد؛ `.env` همیشه `SNIPER_MODE` دارد.
+- مسیر کاربر: `~/wallet` با `sniper-secrets/` داخلش ⇒ کلون در `~/wallet/app`، `--secrets ~/wallet/sniper-secrets`.

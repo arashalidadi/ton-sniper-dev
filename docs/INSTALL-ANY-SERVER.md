@@ -35,6 +35,9 @@ cd ~/sniper
 chmod 600 config.js
 node tools/upgrade-config.js || true     # اگر کانفیگ قدیمی بود، env/PANEL/LISTEN اضافه می‌شود
 
+# ۵٫۵) یا همهٔ مراحل ۵ و ۶ با یک دستور:
+#   bash deploy/bootstrap.sh --secrets ~/sniper-secrets --dir "$PWD" --instance eu-1 --dest single
+
 # ۶) نصب + .env + اجرای دائمی (بدون root: nohup؛ با root: systemd)
 bash deploy/install.sh --token <TG_BOT_TOKEN> --chat <TG_CHAT_ID> --instance eu-1 --port 8899 --dest pool
 

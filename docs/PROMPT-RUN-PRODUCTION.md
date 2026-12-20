@@ -24,6 +24,27 @@ echo 'my-panel-token-CHANGE-ME' > ~/sniper-secrets/PANEL_TOKEN && chmod 600 ~/sn
 echo 'ghp_xxx' > ~/sniper-secrets/GITHUB_TOKEN && chmod 600 ~/sniper-secrets/GITHUB_TOKEN
 ```
 
+### راه سریع‌تر (یک دستور، بدون پرامپت)
+
+اگر خودت دستی می‌خواهی انجامش بدهی، بعد از گذاشتن سه فایل بالا:
+
+```bash
+cd ~/wallet                                   # پوشه‌ای که sniper-secrets داخلش است
+git clone --branch arena/89d8054c-ton-sniper-dev \
+  git@github.com:arashalidadi/ton-sniper-dev.git app
+cd app
+bash deploy/bootstrap.sh --secrets ~/wallet/sniper-secrets --dir "$PWD" \
+  --instance eu-1 --port 8899 --dest single
+```
+
+`bootstrap.sh` خودش: کد را می‌گیرد/به‌روز می‌کند → `config.js` را از پوشهٔ سکرت کپی و `600` می‌کند →
+اگر کانفیگ قدیمی بود `upgrade-config` می‌زند → `PANEL_TOKEN` را از فایل می‌خواند → `install.sh` را
+با آن اجرا می‌کند → تا `/healthz` سبز شود صبر می‌کند و آدرس پنل را چاپ می‌کند.
+گزینه‌های دیگر: `--mode dev|production` (شبکه)، `--token/--chat` (بات)، `--wallets W01,W02`، `--dry`.
+
+> اگر پوشهٔ سکرت جای دیگری است (`~/wallet/sniper-secrets`، `/opt/secrets`…)، همان مسیر را به `--secrets` بده؛
+> مهم این است که **بیرون از ریپو** باشد.
+
 | فایل | لازم؟ | چرا |
 |---|---|---|
 | `config.js` | **بله** | ولت‌ها/سیدها/خزانه/کلیدها — در گیت نیست |
@@ -92,6 +113,8 @@ cp ~/sniper-secrets/config.js ~/sniper/config.js && chmod 600 ~/sniper/config.js
   ⇒ وجود ولت تست: node -e "const c=require('./config');console.log(c.WALLETS.map(w=>w.id).join(','))" | tr ',' '\n' | grep -x <W39>
 
 ## مرحله ۴ — .env و نصب (بدون لو دادن توکن در لاگ شل)
+*راه کوتاه:* `bash deploy/bootstrap.sh --secrets <پوشهٔ سکرت> --dir <پوشهٔ برنامه> --instance … --port … --dest single`
+(همهٔ مراحل ۳ و ۴ و ۵ را خودش انجام می‌دهد). راه دستی:
 cd ~/sniper
 bash deploy/install.sh \
   --dir ~/sniper --branch arena/89d8054c-ton-sniper-dev \
