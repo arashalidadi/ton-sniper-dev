@@ -156,8 +156,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   // ---------- ۳) منبع کامنت + استخرهای BOC (فقط نسخه‌های قابل‌شلیک) ----------
   const burstNeed = Math.ceil((taBudget.effectiveRps + tcBudget.effectiveRps) * (cfg.BURST.MS / 1000));
   const poolTarget = Math.min(burstNeed + S.POOL.margin, Number(S.POOL.maxPerPool) || burstNeed + S.POOL.margin);
-  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget);
+  //  پیشوندِ هر اجرا (خواستهٔ کاربر): از کامنتِ هر BOC در اکسپلورر بفهمیم کدام اجرا و
+  //  کدام مسیر (استخر P / سایه S) برنده شده. با SNIPER_RUN_TAG قابل تعیین است.
+  const RUN_TAG = (String(process.env.SNIPER_RUN_TAG || '').trim()
+    || ('k' + Math.random().toString(36).slice(2, 6))).replace(/\s+/g, '').slice(0, 12);
+  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget, RUN_TAG);
   console.log('  ' + source.describe());
+  console.log(`  پیشوند کامنت این اجرا: ${RUN_TAG}  (استخر: ${RUN_TAG}P-…  |  سایه: ${RUN_TAG}S-…)`);
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
 
   const logj = createJsonl(path.join(__dirname, '..', 'logs', `watchtower-${NET}.jsonl`));
@@ -248,9 +253,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   states.onBalance(() => { /* پنل از status.json می‌خواند */ });
 
   //  شلیک سایه: در لحظهٔ تشخیص، همان دسته را با seqno حافظهٔ زنده از نو می‌سازد و موازی می‌فرستد
-  const shCfg = Object.assign({ enabled: true, count: 10, providers: ['toncenter'], keys: [], waitMs: 250 }, cfg.SHADOW || {});
+  const shCfg = Object.assign({ enabled: true, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 250, verbose: false }, cfg.SHADOW || {});
   if (String(process.env.SNIPER_SHADOW || '') === '0') shCfg.enabled = false;
   if (process.env.SNIPER_SHADOW_COUNT) shCfg.count = Number(process.env.SNIPER_SHADOW_COUNT) || shCfg.count;
+  if (process.env.SNIPER_SHADOW_WINDOW_MS) shCfg.windowMs = Number(process.env.SNIPER_SHADOW_WINDOW_MS);
+  if (process.env.SNIPER_SHADOW_RPS) shCfg.rps = Number(process.env.SNIPER_SHADOW_RPS) || shCfg.rps;
+  if (process.env.SNIPER_SHADOW_MAX) shCfg.maxTotal = Number(process.env.SNIPER_SHADOW_MAX) || shCfg.maxTotal;
+  if (String(process.env.SNIPER_SHADOW_VERBOSE || '') === '1') shCfg.verbose = true;
   if (process.env.SNIPER_SHADOW_WAIT_MS) shCfg.waitMs = Number(process.env.SNIPER_SHADOW_WAIT_MS);
   if (process.env.SNIPER_SHADOW_PROVIDERS) shCfg.providers = idList(process.env.SNIPER_SHADOW_PROVIDERS).map((x) => x.toLowerCase());
   const shTcIds = idList(process.env.SNIPER_SHADOW_KEYS || (Array.isArray(shCfg.keys) ? shCfg.keys.join(',') : shCfg.keys));
@@ -261,11 +270,12 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     net: NET, endpoints: cfg.endpoints,
     tcKeys: shTc, taKeys: shTa,
     providers: shCfg.enabled ? shCfg.providers : [],
-    count: shCfg.count, states, logj, traffic, source,
+    count: shCfg.count, windowMs: shCfg.windowMs, rps: shCfg.rps, maxTotal: shCfg.maxTotal,
+    states, logj, traffic, source,
     getBuilder: async (walletId, version) => builders.get(`${walletId}|${version}`) || null,
     isFired: (boc) => burster.isFired(boc),
     onSent: (boc) => burster.registerFired(boc),
-    waitMs: shCfg.waitMs,
+    waitMs: shCfg.waitMs, verbose: shCfg.verbose, tagInfo: source.tagInfo(),
   });
   console.log(shadow.describe());
 
@@ -426,7 +436,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     //  مسیر پشتیبانِ موازی: همان لحظه، دستهٔ تازه با seqno حافظهٔ زنده ساخته و شلیک می‌شود
     //  (مسیر اصلی بالا هیچ انتظاری برای این ندارد — async و بی‌بلوک).
     if (shadow.enabled) {
-      shadow.fire({ walletId, version, raw: rawByKey.get(`${walletId}|${version}`), tDetect: t0, source: src, rpc })
+      //  حملهٔ ممتد: دورهای «۱۰ BOC تازه + ۱۰ ارسال موازی» تا پایان پنجره (پیش‌فرض 2s)
+      shadow.attack({ walletId, version, raw: rawByKey.get(`${walletId}|${version}`), tDetect: t0, source: src, rpc })
         .catch(() => { /* مسیر سایه هرگز مسیر اصلی را نمی‌شکند */ });
     }
     // متریک مسیر داغ: فاصلهٔ «لحظهٔ تصمیم» تا «شروع شلیک» — باید <۲ms بماند (بدون انتظار شبکه)
@@ -643,6 +654,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       primed: states.stats(),
       prime: prime.summary(),
       shadow: shadow.summary(),
+      runTag: source.tagInfo(),
     }),
     alerts,
   });
@@ -712,7 +724,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   setInterval(() => { burster.warmup((S.WARM && S.WARM.sockets) || 4).catch(() => {}); }, (S.WARM && S.WARM.everyMs) || 20000).unref();
 
   console.log(`[READY] ${NET} — گوش دادن روی ${listenCount} آدرس در ${cfg.WALLETS.length} ولت — منتظر واریز... (استخرها تا ${poolTarget} در حال پر شدن)`);
-  logj.write({ type: 'ready', net: NET, mode: MODE, addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });
+  logj.write({ type: 'ready', net: NET, mode: MODE, runTag: source.tagInfo(), shadow: shadow.summary(), addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });
   if (S.ALERTS.enabled) alerts.send(`🚀 ton-sniper اجرا شد — ${MODE}/${NET} — ${listenCount} آدرس، انفجار ${taBudget.effectiveRps}+${tcBudget.effectiveRps}rps×${cfg.BURST.MS / 1000}s`);
 
   // ---------- ۱۰) توقف تمیز ----------

@@ -1093,7 +1093,8 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
       ['موجودی کل', fmt(totalTon) + ' TON'],
       ['آدرس با موجودی', withBal],
       ['پرایم استارت', st.prime ? `${(st.primed && st.primed.primed) || 0}/${st.prime.total || 0}` + (st.prime.phase === 'running' ? ' ⏳' : '') : '—'],
-      ['شلیک سایه', st.shadow && st.shadow.enabled ? `${st.shadow.count}× ${esc((st.shadow.providers || []).join('+'))}` : 'خاموش'],
+      ['شلیک سایه', st.shadow && st.shadow.enabled ? `${st.shadow.count}×/${st.shadow.windowMs || 0}ms ${esc((st.shadow.providers || []).join('+'))}` : 'خاموش'],
+      ['پیشوند اجرا', st.runTag ? `<span class="mono">${esc(st.runTag.pool)}…</span> / <span class="mono">${esc(st.runTag.shadow)}…</span>` : '—'],
     ].map(([k, v]) => `<div class="card"><div class="dim">${k}</div><div class="v">${v}</div></div>`).join('');
 
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

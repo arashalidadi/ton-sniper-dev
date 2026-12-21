@@ -135,7 +135,7 @@ class BocPool {
       }
       let builtInThisPass = 0;
       while (this.items.length < this.target && this.pumping && this.items.length < this.hardCap) {
-        const { destRaw, comment } = this.source.next();
+        const { destRaw, comment } = this.source.next('pool');   // نشان P = BOC استخر (پیشوند اجرا)
         const item = await this.builder.build({ destRaw, comment }, this.seqnoCache);
         this.items.push(item);
         this.built++; builtInThisPass++;

@@ -434,11 +434,89 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
 
+    //  ── پیشوند کامنت: نشانِ اجرا + نشانِ مسیر (استخر P / سایه S)
+    {
+      const { CommentSource } = require('../src/lib/comments');
+      const dest = '0:' + 'a'.repeat(64);
+      const src = new CommentSource({ phrases: ['coffee'], style: 'words', variants: 2 }, [dest], 340, 'k7f3');
+      const p1 = src.next('pool'), s1 = src.next('shadow'), raw1 = src.next();
+      ok(p1.comment.startsWith('k7f3P-'), 'کامنت استخر با پیشوند اجرا+مسیر شروع می‌شود (k7f3P-)');
+      ok(s1.comment.startsWith('k7f3S-'), 'کامنت شلیک سایه با نشان S شروع می‌شود (k7f3S-)');
+      ok(raw1.comment.indexOf('k7f3') < 0, 'بدون kind هیچ پیشوندی اضافه نمی‌شود (ابزارها دست‌نخورده)');
+      const uniq = new Set([p1.comment, s1.comment, raw1.comment]);
+      ok(uniq.size === 3, 'پیشوند یکتایی BOC را نمی‌شکند (سه کامنت سه‌تا متفاوت)');
+      const num = new CommentSource({ style: 'numeric', digits: 6 }, [dest], 340, 'k7f3');
+      const n1 = num.next('shadow');
+      ok(/^k7f3S-\d{6}$/.test(n1.comment), 'حالت عددی هم پیشوند سایه را می‌گیرد (k7f3S-123456)');
+      ok(src.tagInfo().shadow === 'k7f3S-' && src.tagInfo().pool === 'k7f3P-', 'tagInfo درست گزارش می‌شود');
+    }
+
+    //  ── حملهٔ ممتد سایه: چند دور «۱۰ BOC تازه + ۱۰ ارسال موازی» تا پایان پنجره
+    {
+      const http = require('http');
+      const { Shadow } = require('../src/lib/shadow');
+      const { AddrStates } = require('../src/lib/addrstates');
+      const { CommentSource } = require('../src/lib/comments');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow3-'));
+      const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      const raw = '0:' + '3'.repeat(64);
+      st.prime(raw, { seqno: 4, balance: 0, status: 'nonexist' });
+      const hits = [];
+      const srv = http.createServer((req, res) => {
+        let body = ''; req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+          let j = {}; try { j = JSON.parse(body); } catch (e) {}
+          hits.push({ key: req.headers['x-api-key'], boc: j.params && j.params.boc });
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ result: { ok: true } }));
+        });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      const port = srv.address().port;
+      const dest = '0:' + '4'.repeat(64);
+      const src = new CommentSource({ phrases: ['coffee'], style: 'words', variants: 2 }, [dest], 60, 'k7f3');
+      const logs = [];
+      const keys = ['K1', 'K2', 'K3', 'K4', 'K5'].map((id) => ({ id, key: 'k' + id, cap: 10 }));
+      const sh = new Shadow({
+        net: 'testnet',
+        endpoints: { toncenterRPC: `http://127.0.0.1:${port}/`, tonapiSend: `http://127.0.0.1:${port}/` },
+        tcKeys: keys, taKeys: [], providers: ['toncenter'],
+        count: 5, windowMs: 400, rps: 100, maxTotal: 100,
+        states: st, source: src, logj: { write: (o) => logs.push(o) },
+        getBuilder: async () => ({ address: raw, build: async ({ destRaw, comment }, seqno) => ({ boc: 'B:' + comment, hash: comment, dest: destRaw, seqno, comment }) }),
+        isFired: () => false, onSent: () => {}, tagInfo: src.tagInfo(),
+      });
+      const t0 = Date.now();
+      const res = await sh.attack({ walletId: 'W01', version: 'v4R2', raw, tDetect: t0, source: 'test' });
+      ok(res && res.rounds >= 2, `حملهٔ ممتد: بیش از یک دور در پنجره (${res ? res.rounds : 0} دور)`);
+      ok(res && res.sent === res.rounds * 5, 'هر دور دقیقاً ۵ ارسال (بستهٔ موازی کامل)');
+      ok(hits.every((h) => h.boc && h.boc.startsWith('B:k7f3S-')), 'همهٔ BOCهای سایه کامنت یکتا با نشان S دارند');
+      const uniqComments = new Set(hits.map((h) => h.boc));
+      ok(uniqComments.size === hits.length, 'هیچ BOC تکراری بین دورها ساخته نشد (کامنت یکتا)');
+      const usedKeys = new Set(hits.map((h) => h.key));
+      ok(usedKeys.size >= 4, `کلیدها تصادفی و متنوع‌اند (${usedKeys.size} کلید از ${keys.length} استفاده شد)`);
+      ok(logs.some((l) => l.type === 'shadow-summary' && l.rounds >= 2 && l.seqno === 4), 'گزارش shadow-summary: دورها و seqno درست');
+      ok(logs.every((l) => !l.seqno || l.seqno === 4), 'همهٔ ارسال‌ها با seqno همان آدرس (۴)');
+      //  محافظ سقف: پنجرهٔ بزرگ با maxTotal کم ⇒ بیشتر از سقف ارسال نمی‌شود
+      const sh2 = new Shadow({
+        net: 'testnet', endpoints: { toncenterRPC: `http://127.0.0.1:${port}/`, tonapiSend: `http://127.0.0.1:${port}/` },
+        tcKeys: keys, taKeys: [], providers: ['toncenter'], count: 5, windowMs: 2000, rps: 200, maxTotal: 7,
+        states: st, source: src, logj: { write: () => {} },
+        getBuilder: async () => ({ address: raw, build: async ({ destRaw, comment }, seqno) => ({ boc: 'C:' + comment, hash: comment, dest: destRaw, seqno, comment }) }),
+        isFired: () => false, onSent: () => {},
+      });
+      const r2 = await sh2.attack({ walletId: 'W02', version: 'v4R2', raw, tDetect: Date.now() });
+      ok(r2 && r2.sent <= 7, `محافظ maxTotal رعایت می‌شود (${r2 ? r2.sent : 0} ≤ ۷)`);
+      await new Promise((r) => srv.close(r));
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
     //  ── سیم‌کشی: پرایم و شلیک سایه واقعاً در موتور وصل‌اند
     {
       const wt = fs.readFileSync(path.join(__dirname, '..', 'src', 'watchtower.js'), 'utf8');
       ok(wt.includes('prime.run(') && wt.includes('states.finishPrime()'), 'موتور: پرایم در استارت اجرا می‌شود و در پایان منتظران را آزاد می‌کند');
-      ok(wt.includes('shadow.fire(') && wt.includes('shadow.enabled'), 'موتور: شلیک سایه در لحظهٔ واریز صدا زده می‌شود');
+      ok(wt.includes('shadow.attack(') && wt.includes('shadow.enabled'), 'موتور: حملهٔ ممتد سایه در لحظهٔ واریز صدا زده می‌شود');
+      ok(wt.includes('source.next(\'pool\')') || fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'pool.js'), 'utf8').includes("next('pool')"), 'موتور: BOCهای استخر با نشان P ساخته می‌شوند');
       ok(wt.includes('addrState: states.snapshot()') && wt.includes('prime: prime.summary()'), 'موتور: وضعیت پرایم/آدرس‌ها در status.json برای داشبورد نوشته می‌شود');
     }
 

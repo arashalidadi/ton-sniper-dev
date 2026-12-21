@@ -11,6 +11,10 @@
  *    ولی هش BOC را عوض می‌کند — یکتایی حتی وقتی فقط یک مقصد داریم هم تضمین می‌شود.
  *  • شمارهٔ چرخه هرگز به عقب برنمی‌گردد؛ بین انفجارهای مختلف هم ترکیب‌ها جابه‌جا می‌شوند.
  *
+ *  • پیشوندِ هر اجرا (runTag) + نشانِ مسیر: هر BOC در اکسپلورر می‌گوید از کدام اجرا و
+ *    کدام مسیر آمده — «k7f3P coffee 2» یعنی استخرِ اجرای k7f3، «k7f3S 91827364» یعنی
+ *    شلیک سایهٔ همان اجرا. برای دیدن «کدام اجرا/مسیر برنده شد» هیچ ابزار دیگری لازم نیست.
+ *
  * هزینه در مسیر داغ: صفر — فقط محاسبهٔ اندیس.
  */
 class CommentSource {
@@ -19,7 +23,7 @@ class CommentSource {
    * @param destList آرایهٔ مقصدها (raw)؛ تک‌عضوی = حالت single
    * @param poolTarget اندازهٔ استخر BOC (برای تضمین یکتایی داخل یک انفجار)
    */
-  constructor(cfg, destList, poolTarget) {
+  constructor(cfg, destList, poolTarget, runTag) {
     this.dests = destList && destList.length ? destList : ['0:0000000000000000000000000000000000000000000000000000000000000000'];
     const base = (cfg && Array.isArray(cfg.phrases) ? cfg.phrases : ['payment']).filter((p) => typeof p === 'string' && p.length);
     const variants = Math.max(1, (cfg && cfg.variants) || 8);
@@ -47,6 +51,16 @@ class CommentSource {
     this.counter = Math.floor(Math.random() * 1e6); // شروع تصادفی — الگوی ثابت بین ری‌استارت‌ها دیده نمی‌شود
     this.enabled = !cfg || cfg.enabled !== false;
     this.cycleLen = this.dests.length * this.phrases.length * this.salt;
+    // ---- پیشوند اجرا و نشانِ مسیر (خواستهٔ کاربر: از کامنت بفهمم سایه بود یا استخر، و کدام اجرا) ----
+    //  runTag از بیرون (watchtower) می‌آید؛ اگر خالی باشد هیچ پیشوندی اضافه نمی‌شود (ابزارها)
+    this.runTag = String(runTag || (cfg && cfg.runTag) || '').trim().replace(/\s+/g, '').slice(0, 12);
+    const mk = (cfg && cfg.marks) || {};
+    this.marks = {
+      pool: String(mk.pool || 'P').slice(0, 2),
+      shadow: String(mk.shadow || 'S').slice(0, 2),
+    };
+    //  جداکننده: بین پیشوند و متن کامنت؛ اگر runTag خالی است چیزی اضافه نمی‌شود
+    this.sep = (cfg && typeof cfg.markSep === 'string') ? cfg.markSep : '-';
   }
 
   /** عدد تصادفیِ یکتا در پنجرهٔ اخیر (xorshift32 → عدد n رقمی) */
@@ -76,12 +90,16 @@ class CommentSource {
     return c;
   }
 
-  /** آیتم بعدی: {destRaw, comment} — O(1) */
-  next() {
+  /**
+   * آیتم بعدی: {destRaw, comment} — O(1)
+   * @param {'pool'|'shadow'|null} kind  نشانِ مسیر؛ null = بدون پیشوند (ابزارها/تست‌ها)
+   */
+  next(kind) {
+    const tag = kind && this.runTag ? this.runTag + (this.marks[kind] || '') + this.sep : '';
     const i = this.counter++;
     if (this.enabled && this.style === 'numeric') {
       const destRaw = this.dests[i % this.dests.length];
-      return { destRaw, comment: this._numeric() };
+      return { destRaw, comment: tag + this._numeric() };
     }
     const destRaw = this.dests[i % this.dests.length];
     if (!this.enabled) return { destRaw, comment: '' };
@@ -90,7 +108,17 @@ class CommentSource {
     // lcm(dests×phrases, salt) می‌شد و با لیست کامنت کوتاه، ترکیب تکراری در یک انفجار
     // دیده می‌شد (مثلاً ۱ مقصد × ۵۰ کامنت × ۴ نمک: تکرار در i=100). این‌گونه دوره = حاصل‌ضرب کامل.
     const pad = ' '.repeat(Math.floor(i / (this.dests.length * this.phrases.length)) % this.salt);
-    return { destRaw, comment: commentBase + pad };
+    return { destRaw, comment: tag + commentBase + pad };
+  }
+
+  /** پیشوندِ همین اجرا (برای لاگ/پنل) — مثلاً `k7f3P-` و `k7f3S-` */
+  tagInfo() {
+    if (!this.runTag) return null;
+    return {
+      run: this.runTag,
+      pool: this.runTag + this.marks.pool + this.sep,
+      shadow: this.runTag + this.marks.shadow + this.sep,
+    };
   }
 
   /** اطلاعات برای بنر استارتاپ */
