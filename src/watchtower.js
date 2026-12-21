@@ -199,6 +199,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     const pl = pools.get(key);
     if (pl && m.raw && !poolByRaw.has(m.raw)) poolByRaw.set(m.raw, pl);
   }
+  //  منبع seqno هر استخر = حافظهٔ زنده (اگر داده تازه داشت، هیچ RPC زده نمی‌شود)
+  for (const [, pl] of pools) {
+    pl.setSeqnoSource((raw) => {
+      const st = states.get(raw);
+      if (!st || st.seqno === null || st.seqno === undefined) return null;
+      return st.seqno;
+    });
+  }
   states.onSeqno((raw, n, meta) => {
     const pl = poolByRaw.get(raw);
     if (pl) pl.applySeqno(n, 'ws:' + (meta && meta.reason));
@@ -548,6 +556,12 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       wsDiag: listeners.diag(),
       keyHealth: keyHealth.summary(),
       pools: `${poolsReady}/${pools.size}`,
+      //  وضعیت هر استخر برای داشبورد: اندازه/هدف/seqno فعلی
+      poolStates: (() => {
+        const o = {};
+        for (const [k, p] of pools) o[k] = { s: p.size, t: p.target, q: p.seqnoKnown ? p.seqnoCache : null, r: p.ready ? 1 : 0 };
+        return o;
+      })(),
       poolItems: [...pools.values()].reduce((x, p) => x + p.size, 0),
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
       burstsActive: burster.active.size,

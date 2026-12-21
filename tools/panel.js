@@ -461,6 +461,7 @@ const PAGE = `<!doctype html>
 </style></head><body>
 <h1>🎯 ton-sniper — پنل کنترل</h1>
 <div class="nav">
+  <a href="/dash">📊 داشبورد</a>
   <a href="/events" target="_blank" rel="noopener">📜 رویدادها (واریز/انفجار/برداشت)</a>
   <a href="/ws" target="_blank" rel="noopener">🔌 سلامت WS و کلیدها</a>
   <a href="/healthz" target="_blank">❤️ healthz</a>
@@ -1038,6 +1039,95 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
 <h2>🗝️ سلامت کلیدها</h2>
 <table><tr><th>کانال</th><th>کلید</th><th>وضعیت</th><th>موفق</th><th>ناموفق</th><th>آخرین خطا</th><th>آخرین موفقیت</th></tr>${khRows || '<tr><td colspan="7" class="dim">—</td></tr>'}</table>
 <p><a href="/">بازگشت به پنل</a></p></body></html>`);
+    return;
+  }
+
+  // ---------- داشبورد سرور-ساید (HTML آماده؛ مستقل از JS) ----------
+  if (url.pathname === '/dash') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    const st = readStatus() || {};
+    mergeAddrState(st);
+    const live = st.addrState || {};
+    const ps = st.poolStates || {};
+    const base = (NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com');
+    const fmt = (n) => (n === null || n === undefined ? '—' : (Number(n) / 1e9).toFixed(4));
+    const ago = (t) => { if (!t) return '—'; const d = Math.round((Date.now() - t) / 1000); return d < 60 ? d + 's' : d < 3600 ? Math.round(d / 60) + 'm' : Math.round(d / 3600) + 'h'; };
+    let rows = '', totalTon = 0, withBal = 0;
+    for (const w of walletsView) {
+      for (const v of Object.keys(w.versions || {})) {
+        const a = w.versions[v];
+        const L = live[a.raw] || null;
+        const bal = L && L.balance !== null && L.balance !== undefined ? L.balance
+          : (balances.byAddr[a.friendly] && balances.byAddr[a.friendly].ton ? balances.byAddr[a.friendly].ton.balance : null);
+        if (bal !== null) { totalTon += bal; withBal++; }
+        const seq = L && L.seqno !== null && L.seqno !== undefined ? L.seqno : (balances.byAddr[a.friendly] && balances.byAddr[a.friendly].seqno);
+        const pool = ps[w.id + '|' + v] || null;
+        const lock = (w.fire || []).indexOf(v) < 0;
+        rows += `<tr data-f="${esc((w.id + ' ' + v + ' ' + a.friendly).toLowerCase())}">`
+          + `<td><b>${esc(w.id)}</b> <span class="dim">${w.words}ک</span></td>`
+          + `<td class="mono">${esc(v)}${lock ? ' <span class="warn">🔒</span>' : ''}</td>`
+          + `<td class="mono break"><a href="${base}/${encodeURIComponent(a.friendly)}" target="_blank" rel="noopener noreferrer">${esc(a.friendly)}</a>`
+          + `<button class="cp" data-copy="${esc(a.friendly)}" title="کپی آدرس">⧉</button></td>`
+          + `<td class="num">${fmt(bal)}</td>`
+          + `<td class="num">${seq === undefined || seq === null ? '—' : esc(seq)}</td>`
+          + `<td class="num">${pool ? `${pool.s}/${pool.t}${pool.r ? ' ✅' : ''}` : '—'}</td>`
+          + `<td class="dim">${ago(L && L.at)}</td></tr>`;
+      }
+    }
+    const wsTxt = `${st.wsAlive ?? '—'} / ${st.wsTarget ?? '—'}`;
+    const cards = [
+      ['نمونه', esc(process.env.SNIPER_INSTANCE || '—')],
+      ['شبکه', NET],
+      ['ولت / آدرس', `${walletsView.length} / ${rows.split('<tr').length - 1}`],
+      ['WS', wsTxt],
+      ['استخر BOC', esc(st.pools || '—')],
+      ['BOC آماده', esc(st.poolItems || 0)],
+      ['موجودی کل', fmt(totalTon) + ' TON'],
+      ['آدرس با موجودی', withBal],
+    ].map(([k, v]) => `<div class="card"><div class="dim">${k}</div><div class="v">${v}</div></div>`).join('');
+
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="10">
+<title>داشبورد — ${esc(process.env.SNIPER_INSTANCE || 'ton-sniper')}</title>
+<style>
+:root{--bg:#0b0f14;--card:#131a23;--line:#233042;--txt:#dbe4ee;--dim:#8b98a8;--ok:#3fb950;--bad:#f85149;--accent:#4aa8ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.6 Tahoma,system-ui,sans-serif;padding:16px}
+h1{font-size:18px;margin:0 0 12px}a{color:var(--accent);text-decoration:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.card .v{font-size:18px;font-weight:700;margin-top:2px}
+.bar{display:flex;gap:8px;align-items:center;margin:10px 0}
+input#q{flex:1;background:#0f1621;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 12px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}
+th{background:#182230;position:sticky;top:0;font-weight:600}
+tr:hover td{background:#16202b}
+.mono{font-family:ui-monospace,Menlo,monospace;direction:ltr;text-align:left}
+.num{font-variant-numeric:tabular-nums;font-family:ui-monospace,monospace}
+.break a{word-break:break-all}
+.dim{color:var(--dim);font-size:12px}.warn{color:#d29922}
+.cp{background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;cursor:pointer;margin-inline-start:6px;padding:1px 6px}
+.cp:hover{color:var(--txt)}
+.nav a{margin-inline-end:14px}
+</style>
+<h1>📊 داشبورد <span class="dim">(هر ۱۰ ثانیه خودکار تازه می‌شود)</span></h1>
+<div class="nav"><a href="/">پنل اصلی</a><a href="/ws">سلامت WS</a><a href="/events">رویدادها</a><a href="/healthz">healthz</a></div>
+<div class="grid">${cards}</div>
+<div class="bar"><input id="q" placeholder="جستجو: W01 یا v4R2 یا آدرس…"><span class="dim">${rows.split('<tr').length - 1} ردیف — روی آدرس کلیک کن تا Tonviewer باز شود</span></div>
+<table><thead><tr><th>ولت</th><th>نسخه</th><th>آدرس (Tonviewer)</th><th>موجودی TON</th><th>seqno</th><th>استخر</th><th>آخرین فعالیت</th></tr></thead>
+<tbody id="tb">${rows || '<tr><td colspan="7" class="dim">ولتی تعریف نشده…</td></tr>'}</tbody></table>
+<script>
+(function(){
+  var q=document.getElementById('q'), tb=document.getElementById('tb');
+  if(q&&tb) q.addEventListener('input',function(){var v=q.value.toLowerCase().trim();
+    [].forEach.call(tb.rows,function(r){var f=r.getAttribute('data-f')||'';r.style.display=(!v||f.indexOf(v)>=0)?'':'none';});});
+  document.addEventListener('click',function(e){var b=e.target.closest('.cp');if(!b)return;
+    var t=b.getAttribute('data-copy')||'';navigator.clipboard&&navigator.clipboard.writeText(t);b.textContent='✓';setTimeout(function(){b.textContent='⧉';},900);});
+})();
+</script>
+</body></html>`);
     return;
   }
 

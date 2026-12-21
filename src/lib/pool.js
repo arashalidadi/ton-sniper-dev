@@ -79,7 +79,27 @@ class BocPool {
 
   stop() { this.pumping = false; }
 
+  /** منبع seqno از بیرون (AddrStates): اگر مقدار تازه داشت، هیچ درخواستی زده نمی‌شود */
+  setSeqnoSource(fn) { this.seqnoOf = fn; }
+
   async _readSeqno() {
+    //  ۱) حافظهٔ زنده (استریم) — صفر درخواست
+    try {
+      if (typeof this.seqnoOf === 'function') {
+        const v = this.seqnoOf(this.builder.address);
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+          this.seqnoCache = Number(v);
+          this.lastSeqnoAt = Date.now();
+          this.seqnoKnown = true;
+          this.neverExpire = this.seqnoCache === 0;
+          return this.seqnoCache;
+        }
+      }
+    } catch (e) { /* می‌رویم سراغ RPC */ }
+    return this._readSeqnoRpc();
+  }
+
+  async _readSeqnoRpc() {
     // cache کوتاه ۱ ثانیه‌ای تا پمپ‌های پرتکرار RPC مداوم نزنند
     if (this.seqnoKnown && Date.now() - this.lastSeqnoAt < 1000) return this.seqnoCache;
     const s = await this.rpc.seqno(this.builder.address);
