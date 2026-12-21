@@ -83,10 +83,12 @@ class BocPool {
   setSeqnoSource(fn) { this.seqnoOf = fn; }
 
   async _readSeqno() {
-    //  ۱) حافظهٔ زنده (استریم) — صفر درخواست
+    //  ۱) حافظهٔ زنده (prime استارت + استریم) — صفر درخواست.
+    //  منبع می‌تواند Promise برگرداند (منتظرِ prime همان آدرس) — پمپ پس‌زمینه است،
+    //  انتظارش هیچ اثری روی مسیر داغ ندارد و مانع سیلِ درخواست seqno در استارت می‌شود.
     try {
       if (typeof this.seqnoOf === 'function') {
-        const v = this.seqnoOf(this.builder.address);
+        const v = await this.seqnoOf(this.builder.address);
         if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
           this.seqnoCache = Number(v);
           this.lastSeqnoAt = Date.now();

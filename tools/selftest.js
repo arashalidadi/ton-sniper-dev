@@ -308,6 +308,140 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
 
+    //  ── حافظهٔ زنده + prime: seqno استخر از حقیقتِ زنجیره می‌آید، نه از اسنپ‌شات کهنه
+    {
+      const { AddrStates } = require('../src/lib/addrstates');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prime-'));
+      const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      const raw = '0:' + 'b'.repeat(64);
+      //  اسنپ‌شات قبلی (کهنه) seqno=5 داشت؛ اکانت واقعاً نابود شده (seqno=0)
+      st.setSeqno(raw, 5, 'snapshot');
+      st.prime(raw, { seqno: 0, balance: 0, status: 'nonexist', src: 'test' });
+      ok(st.get(raw).seqno === 0, 'prime: seqno کهنه را با حقیقتِ زنجیره اصلاح می‌کند (۵ → ۰)');
+      ok(st.get(raw).status === 'nonexist' && st.get(raw).primed === true, 'prime: وضعیت اکانت و پرچم prime ثبت می‌شود');
+      //  waitSeqno: تا رسیدن seqno صبر می‌کند و با prime آزاد می‌شود (بدون هیچ RPC)
+      const raw2 = '0:' + 'c'.repeat(64);
+      const waitP = st.waitSeqno(raw2, 3000);
+      setTimeout(() => st.prime(raw2, { seqno: 7, balance: 1e9, status: 'active', src: 'test' }), 30);
+      const gotWait = await waitP;
+      ok(gotWait === 7, 'waitSeqno: با رسیدن prime همان seqno را می‌دهد (استخر بدون RPC پر می‌شود)');
+      ok((await st.waitSeqno('0:' + 'd'.repeat(64), 0)) === null, 'waitSeqno(0): بدون صبر null (prime خاموش)');
+      st.finishPrime();
+      const tStart = Date.now();
+      ok((await st.waitSeqno('0:' + '9'.repeat(64), 30000)) === null && Date.now() - tStart < 100,
+        'waitSeqno بعد از پایان prime: فوری null (استخر ۳۰ ثانیه معطل نمی‌شود)');
+      const waitP2 = st.waitSeqno('0:' + 'e'.repeat(64), 5000);
+      st.abandonWaiters();
+      ok((await waitP2) === null, 'abandonWaiters: منتظرانِ باقی‌مانده آزاد می‌شوند (استخر قفل نمی‌کند)');
+      const stt = st.stats();
+      ok(stt.total === 2 && stt.primed === 2 && stt.active === 1, 'stats: شمارش prime/فعال درست است');
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── PRIME واقعی روی یک Toncenter ساختگی (بدون شبکه): یک درخواست به‌ازای هر آدرس
+    {
+      const http = require('http');
+      const { Prime } = require('../src/lib/prime');
+      const { AddrStates } = require('../src/lib/addrstates');
+      const seen = [];
+      const srv = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+          let j = {}; try { j = JSON.parse(body); } catch (e) {}
+          seen.push(j.method + ':' + String((j.params && j.params.address) || ''));
+          const addr = (j.params && j.params.address) || '';
+          res.writeHead(200, { 'content-type': 'application/json' });
+          if (j.method === 'getWalletInformation') {
+            if (addr.endsWith('f'.repeat(20))) {   // یک آدرس عمداً خطا → مسیر دو درخواستی
+              res.end(JSON.stringify({ error: { code: 500, message: 'nope' } }));
+              return;
+            }
+            res.end(JSON.stringify({ result: { wallet: true, balance: '0x3b9aca00', account_state: 'active', seqno: 4 } }));
+            return;
+          }
+          if (j.method === 'getAddressInformation') { res.end(JSON.stringify({ result: { balance: '0x0', state: 'uninit' } })); return; }
+          if (j.method === 'runGetMethod') { res.end(JSON.stringify({ result: { exit_code: 0, stack: [['num', '0x2']] } })); return; }
+          res.end(JSON.stringify({ result: {} }));
+        });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      const port = srv.address().port;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prime2-'));
+      const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      const a1 = '0:' + 'a'.repeat(64);
+      const a2 = '0:' + 'f'.repeat(64);
+      const pr = new Prime({ net: 'testnet', endpoints: { toncenterRPC: `http://127.0.0.1:${port}/` }, keys: [{ id: 'C1', key: 'k', caps: { testnet: 100 } }], states: st, concurrency: 2, timeoutMs: 10000 });
+      const sm = await pr.run([a1, a2]);
+      ok(sm.phase === 'done' && sm.done === 2, 'Prime: هر دو آدرس پرایم شدند (بدون خطای شبکه)');
+      ok(st.get(a1).seqno === 4 && st.get(a1).balance === 1e9 && st.get(a1).status === 'active',
+        'Prime: seqno/موجودی/وضعیت از getWalletInformation (یک درخواست)');
+      ok(st.get(a2).seqno === 2 && st.get(a2).status === 'uninit', 'Prime: آدرس خطادار با مسیر دو درخواستی (getAddressInformation+runGetMethod) پر شد');
+      ok(seen.filter((m) => m === 'getWalletInformation:' + a1).length === 1,
+        'Prime: به‌ازای هر آدرس سالم فقط یک getWalletInformation (بدون تکرار)');
+      await new Promise((r) => srv.close(r));
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── شلیک سایه: در لحظهٔ تشخیص، count ارسال موازی با seqno حافظهٔ زنده
+    {
+      const http = require('http');
+      const { Shadow } = require('../src/lib/shadow');
+      const { AddrStates } = require('../src/lib/addrstates');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-'));
+      const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+      const raw = '0:' + '1'.repeat(64);
+      st.prime(raw, { seqno: 9, balance: 0, status: 'nonexist' });
+      const got = [];
+      const srv = http.createServer((req, res) => {
+        let body = ''; req.on('data', (c) => { body += c; });
+        req.on('end', () => { let j = {}; try { j = JSON.parse(body); } catch (e) {} got.push(j); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ result: { ok: true } })); });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      const port = srv.address().port;
+      const dest = '0:' + '2'.repeat(64);
+      let n = 0;
+      const logs = [];
+      const sh = new Shadow({
+        net: 'testnet',
+        endpoints: { toncenterRPC: `http://127.0.0.1:${port}/`, tonapiSend: `http://127.0.0.1:${port}/` },
+        tcKeys: [{ id: 'C1', key: 'k' }], taKeys: [], providers: ['toncenter'], count: 6,
+        states: st, source: { next: () => ({ destRaw: dest, comment: 'c' + (n++) }) },
+        getBuilder: async () => ({ address: raw, build: async ({ destRaw, comment }, seqno) => ({ boc: 'BOC-' + comment, hash: comment, dest: destRaw, seqno, comment }) }),
+        logj: { write: (o) => logs.push(o) },
+        isFired: () => false, onSent: () => {},
+      });
+      const t0 = Date.now();
+      const res = await sh.fire({ walletId: 'W01', version: 'v4R2', raw, tDetect: t0, source: 'test' });
+      ok(res && res.sent === 6 && res.ok === 6, 'Shadow: هر ۶ ارسال موازی پذیرفته شد');
+      ok(got.every((g) => g.method === 'sendBoc' && g.params && g.params.boc), 'Shadow: قالب Toncenter درست است (jsonRPC params.boc)');
+      const usedSeq = logs.filter((l) => l.type === 'shadow-fire').every((l) => l.seqno === 9);
+      ok(usedSeq, 'Shadow: همهٔ ارسال‌ها با seqno حافظهٔ زنده (۹) — نه seqno آدرس دیگر');
+      ok(logs.some((l) => l.type === 'shadow-summary' && l.seqnoSrc === 'memory'), 'Shadow: منبع seqno در گزارش «memory» است (صفر درخواست)');
+      //  بدون seqno معلوم ⇒ هیچ شلیکی (BOC با seqno اشتباه ممنوع)
+      const sh2 = new Shadow({
+        net: 'testnet', endpoints: { toncenterRPC: `http://127.0.0.1:${port}/`, tonapiSend: `http://127.0.0.1:${port}/` },
+        tcKeys: [{ id: 'C1', key: 'k' }], taKeys: [], providers: ['toncenter'], count: 3,
+        states: new AddrStates({ net: 'testnet', dir: fs.mkdtempSync(path.join(os.tmpdir(), 'shadow2-')), persistMs: 0 }),
+        source: { next: () => ({ destRaw: dest, comment: 'x' }) },
+        getBuilder: async () => ({ address: raw, build: async () => ({ boc: 'B', hash: 'h' }) }),
+        logj: { write: () => {} }, isFired: () => false, onSent: () => {}, waitMs: 10,
+      });
+      const before = got.length;
+      ok((await sh2.fire({ walletId: 'W01', version: 'v4R2', raw, tDetect: Date.now() })) === null && got.length === before,
+        'Shadow: seqno نامعلوم ⇒ هیچ ارسالی نمی‌شود (اتلاف کلید ممنوع)');
+      await new Promise((r) => srv.close(r));
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── سیم‌کشی: پرایم و شلیک سایه واقعاً در موتور وصل‌اند
+    {
+      const wt = fs.readFileSync(path.join(__dirname, '..', 'src', 'watchtower.js'), 'utf8');
+      ok(wt.includes('prime.run(') && wt.includes('states.finishPrime()'), 'موتور: پرایم در استارت اجرا می‌شود و در پایان منتظران را آزاد می‌کند');
+      ok(wt.includes('shadow.fire(') && wt.includes('shadow.enabled'), 'موتور: شلیک سایه در لحظهٔ واریز صدا زده می‌شود');
+      ok(wt.includes('addrState: states.snapshot()') && wt.includes('prime: prime.summary()'), 'موتور: وضعیت پرایم/آدرس‌ها در status.json برای داشبورد نوشته می‌شود');
+    }
+
     //  «دو فایل + یک دستور»: ابزارهای نصب سالم و به‌هم‌پیوسته‌اند
     {
       const up = path.join(__dirname, '..', 'deploy', 'up.sh');

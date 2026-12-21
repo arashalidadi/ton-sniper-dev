@@ -340,7 +340,7 @@ FRAC=1 SPREAD=0 node tools/bench-burst.js # همهٔ سهم ثانیه در هم
 · [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) (استخر/seqno/کلیدها/پنل) · [docs/TWO-FILES.md](docs/TWO-FILES.md) (**فقط دو فایل + یک دستور**) · [docs/ENV.md](docs/ENV.md) (هر متغیر `.env` + کدام فایل روی کدام سرور) · [docs/GITHUB-PRIVATE.md](docs/GITHUB-PRIVATE.md) (ریپوی خصوصی/چند اکانت)
 · [docs/PROMPT-GLM-TEST.md](docs/PROMPT-GLM-TEST.md) (پرامپت تست کامل با ولت تست + خزانه)
 · [docs/PROMPT-RUN-PRODUCTION.md](docs/PROMPT-RUN-PRODUCTION.md) (نصب + اجرای پروداکشن + تست کامل، پرامپت آماده)
-· [docs/PROMPT-LIVE-TRACE.md](docs/PROMPT-LIVE-TRACE.md) (ردیابی زندهٔ لحظهٔ واریز) · [docs/PROMPT-FULL-AUTONOMY.md](docs/PROMPT-FULL-AUTONOMY.md) (مدل روی سرور: همه‌چیز را خودش انجام بده و گزارش بده)
+· [docs/STATE-SEQNO.md](docs/STATE-SEQNO.md) (حافظهٔ وضعیت، seqno صفر، و اینکه هر درخواست پس‌زمینه چیست) · [docs/PROMPT-LIVE-TRACE.md](docs/PROMPT-LIVE-TRACE.md) (ردیابی زندهٔ لحظهٔ واریز) · [docs/PROMPT-FULL-AUTONOMY.md](docs/PROMPT-FULL-AUTONOMY.md) (مدل روی سرور: همه‌چیز را خودش انجام بده و گزارش بده)
 
 ## نصب روی هر سرور + کنترل کامل از تلگرام
 

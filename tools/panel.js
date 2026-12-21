@@ -1061,6 +1061,13 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
           : (balances.byAddr[a.friendly] && balances.byAddr[a.friendly].ton ? balances.byAddr[a.friendly].ton.balance : null);
         if (bal !== null) { totalTon += bal; withBal++; }
         const seq = L && L.seqno !== null && L.seqno !== undefined ? L.seqno : (balances.byAddr[a.friendly] && balances.byAddr[a.friendly].seqno);
+        const acc = (L && L.status) || (balances.byAddr[a.friendly] && balances.byAddr[a.friendly].ton ? balances.byAddr[a.friendly].ton.status : null);
+        const accTxt = acc === 'active' ? '<span class="ok">active</span>'
+          : acc === 'nonexist' ? '<span class="dim">nonexist</span>'
+          : acc === 'uninit' ? '<span class="warn">uninit</span>'
+          : acc === 'frozen' ? '<span class="warn">frozen</span>'
+          : acc === 'stream' ? '<span class="ok">stream</span>'
+          : '—';
         const pool = ps[w.id + '|' + v] || null;
         const lock = (w.fire || []).indexOf(v) < 0;
         rows += `<tr data-f="${esc((w.id + ' ' + v + ' ' + a.friendly).toLowerCase())}">`
@@ -1070,6 +1077,7 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
           + `<button class="cp" data-copy="${esc(a.friendly)}" title="کپی آدرس">⧉</button></td>`
           + `<td class="num">${fmt(bal)}</td>`
           + `<td class="num">${seq === undefined || seq === null ? '—' : esc(seq)}</td>`
+          + `<td>${accTxt}</td>`
           + `<td class="num">${pool ? `${pool.s}/${pool.t}${pool.r ? ' ✅' : ''}` : '—'}</td>`
           + `<td class="dim">${ago(L && L.at)}</td></tr>`;
       }
@@ -1084,6 +1092,8 @@ table{border-collapse:collapse;width:100%;margin:10px 0}td,th{border:1px solid #
       ['BOC آماده', esc(st.poolItems || 0)],
       ['موجودی کل', fmt(totalTon) + ' TON'],
       ['آدرس با موجودی', withBal],
+      ['پرایم استارت', st.prime ? `${(st.primed && st.primed.primed) || 0}/${st.prime.total || 0}` + (st.prime.phase === 'running' ? ' ⏳' : '') : '—'],
+      ['شلیک سایه', st.shadow && st.shadow.enabled ? `${st.shadow.count}× ${esc((st.shadow.providers || []).join('+'))}` : 'خاموش'],
     ].map(([k, v]) => `<div class="card"><div class="dim">${k}</div><div class="v">${v}</div></div>`).join('');
 
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -1107,7 +1117,7 @@ tr:hover td{background:#16202b}
 .mono{font-family:ui-monospace,Menlo,monospace;direction:ltr;text-align:left}
 .num{font-variant-numeric:tabular-nums;font-family:ui-monospace,monospace}
 .break a{word-break:break-all}
-.dim{color:var(--dim);font-size:12px}.warn{color:#d29922}
+.dim{color:var(--dim);font-size:12px}.warn{color:#d29922}.ok{color:var(--ok)}
 .cp{background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;cursor:pointer;margin-inline-start:6px;padding:1px 6px}
 .cp:hover{color:var(--txt)}
 .nav a{margin-inline-end:14px}
@@ -1116,8 +1126,8 @@ tr:hover td{background:#16202b}
 <div class="nav"><a href="/">پنل اصلی</a><a href="/ws">سلامت WS</a><a href="/events">رویدادها</a><a href="/healthz">healthz</a></div>
 <div class="grid">${cards}</div>
 <div class="bar"><input id="q" placeholder="جستجو: W01 یا v4R2 یا آدرس…"><span class="dim">${rows.split('<tr').length - 1} ردیف — روی آدرس کلیک کن تا Tonviewer باز شود</span></div>
-<table><thead><tr><th>ولت</th><th>نسخه</th><th>آدرس (Tonviewer)</th><th>موجودی TON</th><th>seqno</th><th>استخر</th><th>آخرین فعالیت</th></tr></thead>
-<tbody id="tb">${rows || '<tr><td colspan="7" class="dim">ولتی تعریف نشده…</td></tr>'}</tbody></table>
+<table><thead><tr><th>ولت</th><th>نسخه</th><th>آدرس (Tonviewer)</th><th>موجودی TON</th><th>seqno</th><th>اکانت</th><th>استخر</th><th>آخرین فعالیت</th></tr></thead>
+<tbody id="tb">${rows || '<tr><td colspan="8" class="dim">ولتی تعریف نشده…</td></tr>'}</tbody></table>
 <script>
 (function(){
   var q=document.getElementById('q'), tb=document.getElementById('tb');

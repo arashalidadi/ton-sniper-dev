@@ -23,6 +23,28 @@ curl -s -H "Cookie: sniper_token=$PANEL_TOKEN" localhost:<PORT>/dash > /tmp/dash
 tail -40 logs/stdout.log
 ⇒ در گزارش بنویس: نسخه، wsAlive/wsTarget، pools، تعداد ولت، و اگر /ws اتصال مرده دارد دلیلش.
 
+## مرحله ۰ب — پرایم و شلیک سایه را هم ثبت کن
+قبل از هر واریزی این‌ها را بگیر (همه بدون درخواست اضافه، فقط خواندن فایل):
+
+```bash
+# ۱) نتیجهٔ پرایم استارت: چند آدرس، چند درخواست، چند میلی‌ثانیه
+grep -E '\[PRIME\]' logs/stdout.log | tail -5
+node -e "const s=require('./logs/status.json'); console.log('prime',JSON.stringify(s.prime)); console.log('primed',JSON.stringify(s.primed)); console.log('shadow',JSON.stringify(s.shadow))"
+# ۲) seqno و موجودی و وضعیت هر آدرس، همان‌طور که برنامه می‌بیند
+node -e "const a=require('./runtime/addr-state-mainnet.json'); const r=Object.entries(a);
+  console.log('آدرس | seqno | موجودی TON | وضعیت | prime');
+  for(const [k,v] of r.slice(0,40)) console.log(k.slice(0,12)+'… | '+(v.seqno??'—')+' | '+((v.balance??0)/1e9).toFixed(4)+' | '+(v.status||'—')+' | '+(v.persisted===false?'snapshot':'prime'));
+  console.log('تعداد آدرس‌ها:',r.length)"
+```
+
+و در جدول نهایی، برای هر واریز این دو ستون را هم بده:
+
+| آدرس | seqno حافظه قبل از واریز | seqno ای که استخر داشت | seqno ای که شلیک سایه استفاده کرد |
+|---|---|---|---|
+
+اگر «seqno حافظه» و «seqno استخر» یکی نبود، یعنی استخر با seqno کهنه منتظر مانده —
+این دقیقاً همان حالتی است که شلیک سایه پوشش می‌دهد.
+
 ## مرحله ۱ — قاب گرفتن (trace) روی واریز
 ۱) ترافیک و لاگ را روشن کن (فقط برای همین تست):
    echo 'SNIPER_TRAFFIC=1' >> .env        # یا: touch runtime/traffic.on   (اگر پرچم فایل است)
@@ -38,7 +60,8 @@ tail -40 logs/stdout.log
    - خطوط ‎[HIT]‎ و ‎[FIRE]‎ و ‎[OK]/[state]/[429]‎ در logs/stdout.log
    - رخدادهای logs/watchtower-mainnet.jsonl با type در:
      deposit، burst-start، fire، burst-summary، burst-abort، refire، withdrawn، no-withdrawal،
-     addr-seqno، seqno-ws، pool-error، seqno-changed
+     addr-seqno، seqno-ws، pool-error، seqno-changed،
+     shadow-fire، shadow-summary، shadow-skip، prime-start، prime-done، addr-prime
    - خطوط runtime/traffic.jsonl (تک‌تک درخواست: endpoint، key، status، ms)
 
 ## مرحله ۲ — چیزی که باید عدد بدهی (مهم‌ترین بخش گزارش)
@@ -55,6 +78,7 @@ tail -40 logs/stdout.log
 | اولین state (اگر بود) | ? | چه زمانی، چه کلیدی |
 | تعداد 429 | ? | چه کلیدی |
 | آخرین ارسال | ? | کل تعداد TA/TC |
+| اولین ارسال شلیک سایه | ? | seqnoSrc=memory یا rpc |
 | withdrawn / no-withdrawal | ? | latencyMs |
 
 ب) «درخواست‌ها» — از traffic.jsonl، به‌ازای هر واریز:
