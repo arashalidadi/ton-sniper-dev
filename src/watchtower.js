@@ -82,9 +82,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const rpc = new RpcPool({
     net: NET,
     endpoints: cfg.endpoints,
-    //  کلیدهای WS: اول کلیدهای مخصوص WS، بعد بقیهٔ کلیدهای TONAPI (بدون تکرار)
-    //  تا وقتی ۱۸۶ آدرس به ۴ سوکت تقسیم می‌شود، کمبود کلید WS باعث اشتراک کلید نشود.
-    tonapiKeys: [...new Set([...(cfg.TONAPI_WS_KEYS || []), ...(cfg.TONAPI_KEYS || [])])],
+    // [merge main 6c829d95] KeyRing آبجکت {id,key,caps} می‌خواهد؛ رشتهٔ خام ⇒ سبد خالی ⇒ X-API-Key تهی ⇒ 401 — در arena هم normKeys در rpc.js همین را پوشش می‌دهد؛ نسخهٔ main عیناً اعمال شد (رفتار یکسان: normKeys در rpc.js)
+    tonapiKeys: cfg.TONAPI_KEYS.filter((k) => k.caps && k.caps[NET]).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
     //  شیء کامل پاس داده می‌شود تا caps هر کلید (سقف واقعی) در سبد کلید حفظ شود
     toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => (k.net === 'both' || k.net === NET)),
   });
