@@ -82,7 +82,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const rpc = new RpcPool({
     net: NET,
     endpoints: cfg.endpoints,
-    // [merge main 6c829d95] KeyRing آبجکت {id,key,caps} می‌خواهد؛ رشتهٔ خام ⇒ سبد خالی ⇒ X-API-Key تهی ⇒ 401 — در arena هم normKeys در rpc.js همین را پوشش می‌دهد؛ نسخهٔ main عیناً اعمال شد (رفتار یکسان: normKeys در rpc.js)
+    // [تست W38 2026-12-20 رفع باگ واضح] KeyRing آبجکت {id,key,caps} می‌خواهد؛ رشتهٔ خام ⇒ سبد خالی ⇒ X-API-Key تهی ⇒ 401 روی همهٔ خواندن‌های tonapi
     tonapiKeys: cfg.TONAPI_KEYS.filter((k) => k.caps && k.caps[NET]).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
     //  شیء کامل پاس داده می‌شود تا caps هر کلید (سقف واقعی) در سبد کلید حفظ شود
     toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => (k.net === 'both' || k.net === NET)),
