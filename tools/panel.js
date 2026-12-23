@@ -296,7 +296,7 @@ function writeCmd(cmd) {
 }
 
 // ---------- لاگ ----------
-function tailFromFile(file, bytes, max) {
+function tailFromFile(file, bytes = 262144, max = 200) { // [fix 2026-12-20] Buffer.alloc(NaN) => events خالی همیشگی
   try {
     if (!fs.existsSync(file)) return [];
     const fd = fs.openSync(file, 'r');
@@ -523,6 +523,7 @@ const PAGE = `<!doctype html>
 <script>
 var BALREF = ${Math.max(5, BAL.refreshSec)}; var BALSLICE = ${BAL.slices};
 var DESTN = ${(cfg.DEST && cfg.DEST.pool ? cfg.DEST.pool.length : 0)}; var STW = [];
+var NETNAME = ${JSON.stringify(NET)};
 const Q = (id) => document.getElementById(id);
 const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtTon = (n, d=4) => (n/1e9).toFixed(d);
@@ -693,7 +694,7 @@ function renderWallets(d) {
       const b = bal[addr.friendly];
       const locked = (w.fire||[]).indexOf(v) < 0;
       //  آدرس کامل، کلیک‌پذیر (تب جدید) — برای دیدن سابقه در Tonviewer
-      const explorer = (NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com') + '/' + encodeURIComponent(addr.friendly);
+      const explorer = (NETNAME === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com') + '/' + encodeURIComponent(addr.friendly);
       let cell = '<div class="mono"><a href="' + safeHref(explorer) + '" target="_blank" rel="noopener noreferrer" title="' + esc(addr.friendly) + '">'
         + esc(addr.friendly.slice(0,10)) + '…' + esc(addr.friendly.slice(-6)) + ' ↗</a>'
         + (locked ? ' <span class="warn" title="شلیک از این نسخه در config قفل است">🔒قفل</span>' : '') + '</div>';
