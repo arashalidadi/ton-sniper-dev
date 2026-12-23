@@ -325,13 +325,17 @@ class Shadow {
           : (r.status === 429 || r.status === 403) ? 'rl'
           : (r.status === 406 || r.status === 500) ? 'state' : 'err';
         tot[kind]++;
+        const errBody = kind === 'ok' ? null : (() => {
+          try { return JSON.stringify(r.data || '').slice(0, 200); } catch (e) { return null; }
+        })();
         if (kind === 'rl') this._cool.set(k.id, Date.now() + 8000);
         if (tot.firstMs === null) tot.firstMs = msFromDetect;
-        if (tRec) { tRec.st = r.status; tRec.ms = Date.now() - tRec.t0; tr.record(tRec); }
+        if (tRec) { tRec.st = r.status; tRec.ms = Date.now() - tRec.t0; if (errBody) tRec.e = errBody; tr.record(tRec); }
         this.logj.write({
           type: 'shadow-fire', net: this.net, walletId: job.walletId, version: job.version, ep,
           key: k.id, hash: item.hash, comment: item.comment, dest: item.dest, seqno,
           status: r.status, kind, msFromDetect, ms: Date.now() - t0, ts: Date.now(),
+          ...(errBody ? { err: errBody } : {}),
         });
       })
       .catch((e) => {

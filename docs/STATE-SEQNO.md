@@ -176,3 +176,9 @@ grep -E 'addr-seqno|seqno-ws|seqno-refresh' logs/watchtower-mainnet.jsonl | tail
 | `[SHADOW] … 0 ارسال` | provider/کلید انتخاب‌نشده یا seqno نامعلوم | `SNIPER_SHADOW_PROVIDERS` و کلیدها را چک کن |
 | `state` زیاد در `burst-summary` | seqno کهنه (استخر با seqno قدیمی) | `seqno-ws` را چک کن — آیا استریم خروجی را دیده؟ |
 | `rl` زیاد | سقف کلید | کلید بیشتر یا `BURST.*_RPS` کمتر |
+| `state` زیاد ولی یک `ok` | عادی: بعد از پذیرش اولین پیام، ولت نابود و seqno عوض می‌شود | کاری لازم نیست |
+
+**پنجرهٔ زنده (`SNIPER_TRAFFIC=1`) حالا متن خطای provider را هم نگه می‌دارد:** برای هر
+پاسخ ≥۳۰۰، ۲۰۰ کاراکتر اول بدنه در `runtime/traffic.jsonl` (فیلد `e`) و در رخداد `fire`
+(`err`) می‌آید — یعنی دقیقاً می‌شود دید «۴۰۶ invalid seqno» یا «۴۲۹ rate limit» یا
+«۵۰۰ state» و علتش را فهمید. در حالت خاموش هزینه صفر است (فقط `res.resume()`).

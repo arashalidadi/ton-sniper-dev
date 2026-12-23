@@ -227,10 +227,23 @@ class Burster {
         headers: { ...headers, 'content-length': Buffer.byteLength(bodyStr) },
         timeout: 8000,
       }, (res) => {
-        res.resume();
+        //  پنجرهٔ زنده: متنِ خطای provider (حداکثر ۲۰۰ کاراکتر) هم نگه داشته می‌شود —
+        //  بدون آن «۴۰۶» و «۵۰۰» از هم قابل تفکیک نبودند و علت رد شدن پیام معلوم نمی‌شد.
+        //  در حالت خاموش (tRec=null) فقط res.resume() ⇒ هزینهٔ صفر.
+        let eb = '';
+        if (tRec && res.statusCode >= 300) {
+          res.setEncoding('utf8');
+          res.on('data', (c) => { if (eb.length < 200) eb += c; });
+        } else {
+          res.resume();
+        }
         res.on('end', () => {
-          if (tRec) { tRec.st = res.statusCode; tRec.ms = Date.now() - tRec.t0; tr.record(tRec); }
-          resolve({ status: res.statusCode });
+          if (tRec) {
+            tRec.st = res.statusCode; tRec.ms = Date.now() - tRec.t0;
+            if (eb) tRec.e = eb.slice(0, 200).replace(/\s+/g, ' ');
+            tr.record(tRec);
+          }
+          resolve({ status: res.statusCode, errBody: eb ? eb.slice(0, 200) : null });
         });
       });
       req.on('error', (e) => {
@@ -276,11 +289,11 @@ class Burster {
           : (r.status === 429 || r.status === 403) ? 'rl'
           : (r.status === 406 || r.status === 500) ? 'state' : 'err';
         if (kind === 'ok') { st.ok++; this._requestSeqnoRefresh(state, 'ok'); }
-        else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT, t0); return; }
+        else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT, t0, r.errBody); return; }
         else if (kind === 'state') { st.state++; this._requestSeqnoRefresh(state, 'state'); }
         else st.err++;
         this._stat(ep, kind);
-        this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT, t0);
+        this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT, t0, r.errBody);
         this._maybeAbort(state);
       })
       .catch((er) => {
