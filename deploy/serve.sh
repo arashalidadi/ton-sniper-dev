@@ -11,7 +11,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 
+IN_PANEL_PORT="${PANEL_PORT:-}"
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+#  پورتِ صریحِ محیط (مثلاً PANEL_PORT=9000 bash deploy/up.sh) بر .env اولویت دارد
+[ -n "$IN_PANEL_PORT" ] && PANEL_PORT="$IN_PANEL_PORT"
 mkdir -p runtime logs
 
 # ── config.js (سکرت است و در گیت نیست) ──
@@ -31,9 +34,15 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # ── پنل ──
-if [ -f "$PANEL_PID_FILE" ] && kill -0 "$(cat "$PANEL_PID_FILE")" 2>/dev/null; then
-  echo "[serve] پنل از قبل در حال اجراست: $(cat "$PANEL_PID_FILE")"
+OLD_PANEL="$(tr -dc '0-9' < "$PANEL_PID_FILE" 2>/dev/null || true)"
+if [ -n "$OLD_PANEL" ] && kill -0 "$OLD_PANEL" 2>/dev/null && \
+   tr '\0' ' ' < "/proc/$OLD_PANEL/cmdline" 2>/dev/null | grep -q "panel.js"; then
+  echo "[serve] پنل از قبل در حال اجراست: $OLD_PANEL"
 else
+  #  پنلِ سرگردانِ همین پوشه را ببند تا پورت آزاد شود
+  for p in $(pgrep -f "node tools/panel.js" 2>/dev/null || true); do
+    [ "$(readlink "/proc/$p/cwd" 2>/dev/null)" = "$ROOT" ] && kill "$p" 2>/dev/null && sleep 0.5
+  done
   nohup node tools/panel.js >> "$ROOT/logs/panel.log" 2>&1 &
   echo $! > "$PANEL_PID_FILE"
   echo "[serve] پنل بالا آمد: $(cat "$PANEL_PID_FILE") روی پورت ${PANEL_PORT:-${PORT:-8899}}"

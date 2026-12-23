@@ -36,6 +36,9 @@ const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
 const { KeyHealth } = require('./lib/keyhealth');
+const { AddrStates } = require('./lib/addrstates');
+const { Prime } = require('./lib/prime');
+const { Shadow } = require('./lib/shadow');
 const { execFile, spawn } = require('child_process');
 
 const NET = cfg.NETWORK;
@@ -152,12 +155,21 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   // ---------- ۳) منبع کامنت + استخرهای BOC (فقط نسخه‌های قابل‌شلیک) ----------
   const burstNeed = Math.ceil((taBudget.effectiveRps + tcBudget.effectiveRps) * (cfg.BURST.MS / 1000));
   const poolTarget = Math.min(burstNeed + S.POOL.margin, Number(S.POOL.maxPerPool) || burstNeed + S.POOL.margin);
-  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget);
+  //  پیشوندِ هر اجرا (خواستهٔ کاربر): از کامنتِ هر BOC در اکسپلورر بفهمیم کدام اجرا و
+  //  کدام مسیر (استخر P / سایه S) برنده شده. با SNIPER_RUN_TAG قابل تعیین است.
+  const RUN_TAG = (String(process.env.SNIPER_RUN_TAG || '').trim()
+    || ('k' + Math.random().toString(36).slice(2, 6))).replace(/\s+/g, '').slice(0, 12);
+  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget, RUN_TAG);
   console.log('  ' + source.describe());
+  console.log(`  پیشوند کامنت این اجرا: ${RUN_TAG}  (استخر: ${RUN_TAG}P-…  |  سایه: ${RUN_TAG}S-…)`);
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
 
   const logj = createJsonl(path.join(__dirname, '..', 'logs', `watchtower-${NET}.jsonl`));
+  //  حافظهٔ زندهٔ آدرس‌ها: seqno/موجودی از استریم — درخواست شبکه فقط در بوت (اصل کاری)
+  const states = new AddrStates({ net: NET, dir: path.join(__dirname, '..', 'runtime'), logj });
   const pools = new Map(); // walletId|version -> BocPool
+  const builders = new Map(); // walletId|version -> builder (برای شلیک سایه)
+  const rawByKey = new Map(); // walletId|version -> آدرس raw
   let poolsReady = 0;
   for (const w of cfg.WALLETS) {
     const derived = await deriveAddresses({ mnemonic: w.mnemonic, net: NET });
@@ -178,15 +190,94 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         rpc,
         logj,
         activeMs: cfg.STABILITY.POOL.activeMs,
-        seqnoRecheckMs: S.POOL.seqnoRecheckMs,
+        //  وقتی استریم Toncenter وصل است، seqno از «حافظهٔ زنده» می‌آید ⇒ بازخوانی دوره‌ای خاموش
+        seqnoRecheckMs: cfg.endpoints && cfg.endpoints.toncenterWS ? 0 : S.POOL.seqnoRecheckMs,
         bootJitterMs: S.POOL.bootJitterMs,
         onReady: (tag, size, target) => {
           if (size >= target && !pool.wasReady) { pool.wasReady = true; poolsReady++; }
         },
       });
       pools.set(key, pool);
+      builders.set(key, builder);
+      const hit = [...addrMap.values()].find((a) => a.walletId === w.id && a.version === version);
+      if (hit) rawByKey.set(key, hit.raw);
     }
   }
+  //  آدرس raw → استخر: seqno تازهٔ استریم مستقیماً همان استخر را بازسازی می‌کند
+  const poolByRaw = new Map();
+  for (const [, m] of addrMap) {
+    const key = `${m.walletId}|${m.version}`;
+    const pl = pools.get(key);
+    if (pl && m.raw && !poolByRaw.has(m.raw)) poolByRaw.set(m.raw, pl);
+  }
+  // ---------- ۳الف) پرایم استارت: یک‌بار همهٔ seqno/موجودی/وضعیت، با کلیدهای کم‌مصرف ----------
+  //  چرا: قبلاً هر ۱۱۴ استخر در استارت هم‌زمان seqno می‌خواند (موج ۴۲۹) و موجودی هیچ‌جا
+  //  خوانده نمی‌شد (پنل خالی). حالا یک درخواست به‌ازای هر آدرس، فقط همین یک‌بار؛
+  //  بعد از آن هیچ poll ای نیست — همه‌چیز از استریم Toncenter به حافظه می‌آید.
+  const primeCfg = Object.assign({ enabled: true, keys: [], concurrency: 0, timeoutMs: 90000 }, cfg.PRIME || {});
+  if (String(process.env.SNIPER_PRIME || '') === '0') primeCfg.enabled = false;
+  if (process.env.SNIPER_PRIME_TIMEOUT) primeCfg.timeoutMs = Math.max(5, Number(process.env.SNIPER_PRIME_TIMEOUT) || 90) * 1000;
+  const primeIds = idList(process.env.SNIPER_PRIME_KEYS || (Array.isArray(primeCfg.keys) ? primeCfg.keys.join(',') : primeCfg.keys));
+  let primeKeys = tcEntries;
+  if (primeIds.length) {
+    const kept = tcEntries.filter((k) => primeIds.includes(String(k.id).toUpperCase()));
+    if (kept.length) primeKeys = kept;
+    else console.log(`  ⚠ SNIPER_PRIME_KEYS=${primeIds.join(',')} با هیچ کلید Toncenter جور نیست — همهٔ کلیدها استفاده می‌شود`);
+  }
+  const prime = new Prime({
+    net: NET, endpoints: cfg.endpoints, keys: primeKeys, states, logj, traffic,
+    concurrency: Number(primeCfg.concurrency) || 0,
+    timeoutMs: Number(primeCfg.timeoutMs) || 90000,
+  });
+  const primeWaitMs = primeCfg.enabled ? (Number(primeCfg.timeoutMs) || 90000) : 0;
+  const primeDone = primeCfg.enabled
+    ? prime.run([...addrMap.values()].map((a) => a.raw)).then(() => states.finishPrime())
+    : (states.finishPrime(), Promise.resolve(null));
+
+  //  منبع seqno هر استخر = حافظهٔ زنده (prime استارت + استریم). اگر seqno هنوز نرسیده،
+  //  پمپ پس‌زمینه منتظرِ همان PRIME می‌ماند (صفر درخواست موازی)، بعد از پایان prime
+  //  هر منتظرِ باقی‌مانده «نامعلوم» می‌شود و مسیر RPC معمول (تک‌تک، با عقب‌نشینی) می‌آید.
+  for (const [, pl] of pools) {
+    pl.setSeqnoSource(async (raw) => {
+      const st = states.get(raw);
+      if (st && st.seqno !== null && st.seqno !== undefined) return st.seqno;
+      const v = await states.waitSeqno(raw, primeWaitMs);
+      return v === undefined ? null : v;
+    });
+  }
+  states.onSeqno((raw, n, meta) => {
+    const pl = poolByRaw.get(raw);
+    if (pl) pl.applySeqno(n, 'ws:' + (meta && meta.reason));
+  });
+  states.onBalance(() => { /* پنل از status.json می‌خواند */ });
+
+  //  شلیک سایه: در لحظهٔ تشخیص، همان دسته را با seqno حافظهٔ زنده از نو می‌سازد و موازی می‌فرستد
+  const shCfg = Object.assign({ enabled: true, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 250, verbose: false }, cfg.SHADOW || {});
+  if (String(process.env.SNIPER_SHADOW || '') === '0') shCfg.enabled = false;
+  if (process.env.SNIPER_SHADOW_COUNT) shCfg.count = Number(process.env.SNIPER_SHADOW_COUNT) || shCfg.count;
+  if (process.env.SNIPER_SHADOW_WINDOW_MS) shCfg.windowMs = Number(process.env.SNIPER_SHADOW_WINDOW_MS);
+  if (process.env.SNIPER_SHADOW_RPS) shCfg.rps = Number(process.env.SNIPER_SHADOW_RPS) || shCfg.rps;
+  if (process.env.SNIPER_SHADOW_MAX) shCfg.maxTotal = Number(process.env.SNIPER_SHADOW_MAX) || shCfg.maxTotal;
+  if (String(process.env.SNIPER_SHADOW_VERBOSE || '') === '1') shCfg.verbose = true;
+  if (process.env.SNIPER_SHADOW_WAIT_MS) shCfg.waitMs = Number(process.env.SNIPER_SHADOW_WAIT_MS);
+  if (process.env.SNIPER_SHADOW_PROVIDERS) shCfg.providers = idList(process.env.SNIPER_SHADOW_PROVIDERS).map((x) => x.toLowerCase());
+  const shTcIds = idList(process.env.SNIPER_SHADOW_KEYS || (Array.isArray(shCfg.keys) ? shCfg.keys.join(',') : shCfg.keys));
+  const shTaIds = idList(process.env.SNIPER_SHADOW_TA_KEYS || (Array.isArray(shCfg.taKeys) ? shCfg.taKeys.join(',') : shCfg.taKeys));
+  const shTc = shTcIds.length ? tcEntries.filter((k) => shTcIds.includes(String(k.id).toUpperCase())) : tcEntries;
+  const shTa = shTaIds.length ? taEntries.filter((k) => shTaIds.includes(String(k.id).toUpperCase())) : taEntries;
+  const shadow = new Shadow({
+    net: NET, endpoints: cfg.endpoints,
+    tcKeys: shTc, taKeys: shTa,
+    providers: shCfg.enabled ? shCfg.providers : [],
+    count: shCfg.count, windowMs: shCfg.windowMs, rps: shCfg.rps, maxTotal: shCfg.maxTotal,
+    states, logj, traffic, source,
+    getBuilder: async (walletId, version) => builders.get(`${walletId}|${version}`) || null,
+    isFired: (boc) => burster.isFired(boc),
+    onSent: (boc) => burster.registerFired(boc),
+    waitMs: shCfg.waitMs, verbose: shCfg.verbose, tagInfo: source.tagInfo(),
+  });
+  console.log(shadow.describe());
+
   for (const [, p] of pools) p.start();
 
   console.log(`  ولت‌ها (${walletRows.length}) — گوش‌دادن روی ${listenCount} آدرس:`);
@@ -341,6 +432,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (S.ALERTS.onDeposit) alerts.send(`💰 واریز: ${walletId}/${version}${vTon} (${NET}) ${link}`);
     logj.write({ type: 'deposit-ack', net: NET, walletId, version, source: src, ts: t0, value: detail && detail.value });
     const fired = burster.burst(walletId, version, { tDetect: t0, source: src, detail });
+    //  مسیر پشتیبانِ موازی: همان لحظه، دستهٔ تازه با seqno حافظهٔ زنده ساخته و شلیک می‌شود
+    //  (مسیر اصلی بالا هیچ انتظاری برای این ندارد — async و بی‌بلوک).
+    if (shadow.enabled) {
+      //  حملهٔ ممتد: دورهای «۱۰ BOC تازه + ۱۰ ارسال موازی» تا پایان پنجره (پیش‌فرض 2s)
+      shadow.attack({ walletId, version, raw: rawByKey.get(`${walletId}|${version}`), tDetect: t0, source: src, rpc })
+        .catch(() => { /* مسیر سایه هرگز مسیر اصلی را نمی‌شکند */ });
+    }
     // متریک مسیر داغ: فاصلهٔ «لحظهٔ تصمیم» تا «شروع شلیک» — باید <۲ms بماند (بدون انتظار شبکه)
     metrics.fireLatency(Date.now() - t0);
     if (!fired) console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — پولِ مانده در بررسی بعد از انفجار دیده می‌شود`);
@@ -365,6 +463,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log(`  کلیدهای WS: TONAPI=${taWsList.map((k) => k.id).join(',') || '—'} | Toncenter=${tcWsList.map((k) => k.id).join(',') || '—'}`);
 
   const listeners = new Listeners({
+    states,
     net: NET,
     endpoints: cfg.endpoints,
     addrMap,
@@ -529,6 +628,12 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       wsDiag: listeners.diag(),
       keyHealth: keyHealth.summary(),
       pools: `${poolsReady}/${pools.size}`,
+      //  وضعیت هر استخر برای داشبورد: اندازه/هدف/seqno فعلی
+      poolStates: (() => {
+        const o = {};
+        for (const [k, p] of pools) o[k] = { s: p.size, t: p.target, q: p.seqnoKnown ? p.seqnoCache : null, r: p.ready ? 1 : 0 };
+        return o;
+      })(),
       poolItems: [...pools.values()].reduce((x, p) => x + p.size, 0),
       burst: burster.active.size ? [...burster.active.keys()].join(',') : 'idle',
       burstsActive: burster.active.size,
@@ -542,6 +647,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         poolAgeS: pools.size ? Math.round(Math.max(0, ...[...pools.values()].map((p) => Date.now() - (p.lastRebuild || Date.now()))) / 1000) : 0,
       }),
       competitor: competitor.summary(),
+      //  موجودی/seqno/وضعیت همهٔ آدرس‌ها: prime استارت + استریم (پنل بدون هیچ درخواست REST)
+      addrState: states.snapshot(),
+      addrKnown: states.map.size,
+      primed: states.stats(),
+      prime: prime.summary(),
+      shadow: shadow.summary(),
+      runTag: source.tagInfo(),
     }),
     alerts,
   });
@@ -611,7 +723,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   setInterval(() => { burster.warmup((S.WARM && S.WARM.sockets) || 4).catch(() => {}); }, (S.WARM && S.WARM.everyMs) || 20000).unref();
 
   console.log(`[READY] ${NET} — گوش دادن روی ${listenCount} آدرس در ${cfg.WALLETS.length} ولت — منتظر واریز... (استخرها تا ${poolTarget} در حال پر شدن)`);
-  logj.write({ type: 'ready', net: NET, mode: MODE, addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });
+  logj.write({ type: 'ready', net: NET, mode: MODE, runTag: source.tagInfo(), shadow: shadow.summary(), addresses: listenCount, wallets: cfg.WALLETS.length, poolTarget, burst: { ta: taBudget.effectiveRps, tc: tcBudget.effectiveRps, ms: cfg.BURST.MS }, ts: Date.now() });
   if (S.ALERTS.enabled) alerts.send(`🚀 ton-sniper اجرا شد — ${MODE}/${NET} — ${listenCount} آدرس، انفجار ${taBudget.effectiveRps}+${tcBudget.effectiveRps}rps×${cfg.BURST.MS / 1000}s`);
 
   // ---------- ۱۰) توقف تمیز ----------
@@ -621,6 +733,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     listeners.stop();
     burster.shutdown();
     for (const [, p] of pools) p.stop();
+    shadow.shutdown();
     withdraw.stop();
     health.stop();
     tg.stop();

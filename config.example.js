@@ -162,6 +162,46 @@ const STABILITY = {
   },
 };
 
+// ─────────── ۱۰ب) پرایم استارت: همهٔ مشخصات هر آدرس، یک‌بار ───────────
+//  اصل کاری: لحظهٔ اجرا یک‌بار seqno + موجودی + وضعیت هر آدرس پرسیده و در
+//  runtime/addr-state-<net>.json نگه داشته می‌شود. بعد از آن **هیچ poll ای** نیست:
+//  هر تغییری (واریز، برداشت، تغییر seqno) از استریم Toncenter می‌آید.
+//  keys: شناسهٔ کلیدهای کم‌مصرف‌مخصوصِ همین کار (env: SNIPER_PRIME_KEYS=C09,C10).
+//        خالی = همهٔ کلیدهای Toncenter. با ۱۰ کلید و ۱۸۶ آدرس ≈ ۲۰ ثانیه در بوت.
+//  concurrency: 0 = خودکار (۲× تعداد کلید، حداکثر ۸)
+//  برای خاموش‌کردن: SNIPER_PRIME=0 (آن‌وقت seqno مثل قبل تک‌تک با RPC خوانده می‌شود)
+const PRIME = { enabled: true, keys: [], concurrency: 0, timeoutMs: 90000 };
+
+// ─────────── ۱۰ج) شلیک سایه: جریانِ موازیِ ممتد در پنجرهٔ پس از شنیدن ───────────
+//  مسیر اصلی (استخر BOC) هیچ تغییری نمی‌کند و شلیک سایه **هیچ دخالتی** در تعداد/کارش ندارد.
+//  این مسیر فقط به‌موازاتش: به محض شنیدن، `count` BOC تازه با seqno حافظهٔ زنده می‌سازد،
+//  همه را هم‌زمان با کلیدهای تصادفیِ متفاوت (همهٔ کلیدهای provider) می‌فرستد، و بی‌مکث
+//  دور بعد را می‌سازد و می‌فرستد — تا پایان `windowMs`.
+//    count      تعداد BOC هر دور، همه موازی (env: SNIPER_SHADOW_COUNT)
+//    windowMs   طول پنجرهٔ ممتد: ۲۰۰۰ پیش‌فرض؛ ۱۰۰۰ یا ۳۰۰۰ هم مجاز (env: SNIPER_SHADOW_WINDOW_MS)
+//    rps        سقف ارسال در ثانیه؛ فاصلهٔ دورها از همین حساب می‌شود (env: SNIPER_SHADOW_RPS)
+//               ۰ = «خودکار»: ۸۰٪ ظرفیت واقعی کلیدهای انتخاب‌شده (هرگز ۴۲۹ نمی‌سازد).
+//               مثال: ۳۲ کلید × ۱rps ⇒ خودکار ≈ ۲۵/s؛ با count=10 هر ۴۰۰ms یک بستهٔ ۱۰تایی.
+//               مثال دستی: count=10 و rps=50 ⇒ هر ۲۰۰ms یک بسته، در ۲ ثانیه ۱۰۰ ارسال.
+//    maxTotal   سقف کل ارسال هر واریز — محافظ منابع (env: SNIPER_SHADOW_MAX)
+//    providers  'toncenter' | 'tonapi' | هر دو — با هر provider، **همهٔ** کلیدهایش استفاده می‌شود
+//    keys/taKeys محدودکردن کلیدها (خالی = همه) — env: SNIPER_SHADOW_KEYS / SNIPER_SHADOW_TA_KEYS
+//    waitMs     حداکثر انتظار برای seqno از حافظه (صفر درخواست؛ فقط اگر معلوم نبود)
+//    verbose    یک خط لاگ برای هر دور (env: SNIPER_SHADOW_VERBOSE=1)
+//  خاموش‌کردن: SNIPER_SHADOW=0
+const SHADOW = {
+  enabled: true,
+  count: 10,
+  windowMs: 2000,
+  rps: 0,
+  maxTotal: 400,
+  providers: ['toncenter'],
+  keys: [],
+  taKeys: [],
+  waitMs: 250,
+  verbose: false,
+};
+
 // ─────────── ۱۱) پنل کنترل (پروسهٔ جدا؛ فقط فایل‌خوان؛ صفر اثر روی مسیر داغ) ───────────
 //  اجرا: npm run panel   →  http://HOST:PORT/?token=…
 //  host '0.0.0.0' یعنی از مرورگر بیرون سرور هم باز می‌شود؛ برای امنیت token الزامی است
@@ -240,7 +280,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PANEL, TG, WITHDRAW, ENDPOINTS,
+  BURST, STABILITY, PRIME, SHADOW, PANEL, TG, WITHDRAW, ENDPOINTS,
   endpoints: ENDPOINTS[NETWORK],
   WALLETS: [
     ...WALLETS_24.map((w) => ({ ...w, words: 24, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),
