@@ -434,6 +434,8 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     }
 
+    const rawA = '0:' + 'a'.repeat(64);
+
     //  ── پیشوند کامنت: نشانِ اجرا + نشانِ مسیر (استخر P / سایه S)
     {
       const { CommentSource } = require('../src/lib/comments');
@@ -509,6 +511,49 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       ok(r2 && r2.sent <= 7, `محافظ maxTotal رعایت می‌شود (${r2 ? r2.sent : 0} ≤ ۷)`);
       await new Promise((r) => srv.close(r));
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── حل seqno سایه بدون انتظار پشت‌سرهم (درسِ تست W38: ۲۲۹–۳۴۴ms تأخیر)
+    {
+      const { Shadow } = require('../src/lib/shadow');
+      const { AddrStates } = require('../src/lib/addrstates');
+      const mk = (states, rpc) => new Shadow({
+        net: 'testnet', endpoints: { toncenterRPC: 'http://127.0.0.1:1/', tonapiSend: 'http://127.0.0.1:1/' },
+        tcKeys: [{ id: 'C1', key: 'k' }], taKeys: [], providers: ['toncenter'], count: 1,
+        states, logj: { write() {} }, source: { next: () => ({ destRaw: rawA, comment: 'x' }) },
+        getBuilder: async () => ({ address: rawA, build: async () => ({ boc: 'B', hash: 'h' }) }),
+        isFired: () => false, onSent: () => {}, waitMs: 300,
+      });
+      //  (الف) وضعیت prime = nonexist و seqno نامعلوم ⇒ صفر، بدون هیچ درخواست و بدون انتظار
+      {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sq1-'));
+        const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+        st.prime(rawA, { seqno: null, balance: 0, status: 'nonexist', src: 'test' });
+        const t = Date.now();
+        const r = await mk(st, { seqno: async () => { throw new Error('نباید صدا زده شود'); } })._seqno(rawA, { seqno: async () => { throw new Error('no'); } });
+        ok(r.seqno === 0 && r.src === 'status' && Date.now() - t < 50,
+          'سایه: اکانت nonexist ⇒ seqno=0 فوری (بدون انتظار، بدون درخواست)');
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+      }
+      //  (ب) prime و RPC هم‌زمان مسابقه می‌دهند: هر کدام زودتر، همان برنده است (نه مجموعشان)
+      {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sq2-'));
+        const st = new AddrStates({ net: 'testnet', dir, persistMs: 0 });
+        setTimeout(() => st.prime(rawA, { seqno: 5, balance: 0, status: 'active', src: 'test' }), 40);
+        const t = Date.now();
+        const r = await mk(st, null)._seqno(rawA, { seqno: () => new Promise(() => {}) });  // RPC هرگز جواب نمی‌دهد
+        const took = Date.now() - t;
+        ok(r.seqno === 5 && (r.src === 'prime' || r.src === 'memory') && took < 200,
+          `سایه: seqno با مسابقهٔ هم‌زمان می‌آید (${took}ms)، نه انتظار سریال`);
+        //  RPC سریع‌تر از انتظارِ prime ⇒ RPC برنده است
+        const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'sq3-'));
+        const st2 = new AddrStates({ net: 'testnet', dir: dir2, persistMs: 0 });
+        const t2 = Date.now();
+        const r2 = await mk(st2, null)._seqno(rawA, { seqno: async () => 9 });
+        ok(r2.seqno === 9 && r2.src === 'rpc' && Date.now() - t2 < 200,
+          'سایه: RPC زودتر جواب داد ⇒ همان استفاده می‌شود (بدون انتظار بی‌مورد)');
+        try { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir2, { recursive: true, force: true }); } catch (e) {}
+      }
     }
 
     //  ── سیم‌کشی: پرایم و شلیک سایه واقعاً در موتور وصل‌اند

@@ -82,8 +82,27 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const rpc = new RpcPool({
     net: NET,
     endpoints: cfg.endpoints,
-    // [تست W38 2026-12-20 رفع باگ واضح] KeyRing آبجکت {id,key,caps} می‌خواهد؛ رشتهٔ خام ⇒ سبد خالی ⇒ X-API-Key تهی ⇒ 401 روی همهٔ خواندن‌های tonapi
-    tonapiKeys: cfg.TONAPI_KEYS.filter((k) => k.caps && k.caps[NET]).map((k) => ({ id: k.id, key: k.key, caps: k.caps })),
+    //  دو نکتهٔ هم‌زمان (وصلهٔ تست W38 + اصلاحِ خودم):
+    //   ۱) KeyRing آبجکت {id,key,caps} می‌خواهد تا سقف واقعی هر کلید حفظ شود
+    //      (رشتهٔ خام فقط با normKeys در rpc.js کار می‌کرد، ولی caps از دست می‌رفت).
+    //   ۲) اتحاد کلیدهای WS و TONAPI حفظ می‌شود: کلید مخصوص WS ممکن است در TONAPI_KEYS
+    //      نباشد و حذف‌کردنش سبد خواندن/ارسال TONAPI را بی‌دلیل کوچک می‌کند.
+    //      مشخصات (id/caps) از TONAPI_KEYS گرفته می‌شود؛ کلید WS-only با caps خالی می‌آید.
+    tonapiKeys: (() => {
+      const byKey = new Map((cfg.TONAPI_KEYS || []).map((k) => [k.key, k]));
+      const seen = new Set();
+      const out = [];
+      for (const k of [...(cfg.TONAPI_WS_KEYS || []), ...(cfg.TONAPI_KEYS || [])]) {
+        const key = typeof k === 'string' ? k : (k && k.key);
+        if (!key || seen.has(key)) continue;
+        const meta = typeof k === 'string' ? byKey.get(key) : k;
+        //  کلیدی که روی این شبکه سقف ندارد، در سبدِ این شبکه بی‌فایده است
+        if (meta && meta.caps && !meta.caps[NET]) continue;
+        seen.add(key);
+        out.push({ id: (meta && meta.id) || `W${out.length + 1}`, key, caps: (meta && meta.caps) || {} });
+      }
+      return out;
+    })(),
     //  شیء کامل پاس داده می‌شود تا caps هر کلید (سقف واقعی) در سبد کلید حفظ شود
     toncenterKeys: cfg.TONCENTER_KEYS.filter((k) => (k.net === 'both' || k.net === NET)),
   });
@@ -252,7 +271,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   states.onBalance(() => { /* پنل از status.json می‌خواند */ });
 
   //  شلیک سایه: در لحظهٔ تشخیص، همان دسته را با seqno حافظهٔ زنده از نو می‌سازد و موازی می‌فرستد
-  const shCfg = Object.assign({ enabled: true, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 250, verbose: false }, cfg.SHADOW || {});
+  const shCfg = Object.assign({ enabled: true, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 80, verbose: false }, cfg.SHADOW || {});
   if (String(process.env.SNIPER_SHADOW || '') === '0') shCfg.enabled = false;
   if (process.env.SNIPER_SHADOW_COUNT) shCfg.count = Number(process.env.SNIPER_SHADOW_COUNT) || shCfg.count;
   if (process.env.SNIPER_SHADOW_WINDOW_MS) shCfg.windowMs = Number(process.env.SNIPER_SHADOW_WINDOW_MS);

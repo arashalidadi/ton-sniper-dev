@@ -129,21 +129,39 @@ class Shadow {
     return this._queue[ep].pop() || null;
   }
 
-  /** seqno همان آدرس — اول حافظهٔ زنده، بعد (فقط اگر معلوم نبود) یک خواندن کوتاه */
+  /**
+   * seqno همان آدرس — **بدون هیچ انتظار پشت‌سرهم**:
+   *   ۰) حافظهٔ زنده (prime استارت + استریم) ⇒ صفر میلی‌ثانیه
+   *   ۱) اگر معلوم نبود و وضعیت اکانت از prime معلوم است (nonexist/uninit) ⇒ seqno قطعاً ۰
+   *      (این «حدس» نیست: اکانت ناموجود seqno ندارد؛ حقیقتِ زنجیره است)
+   *   ۲) وگرنه: انتظارِ prime و خواندن RPC **هم‌زمان** مسابقه می‌دهند — هر کدام اول رسید
+   * چرا: در تست W38 اولین ارسال سایه ۲۲۹–۳۴۴ms بعد از تشخیص بود؛ ۲۵۰ms آن، انتظارِ
+   * سریالِ prime و بعد RPC بود. حالا بدترین حالت ≈ کندترینِ این دو، نه مجموعشان.
+   */
   async _seqno(raw, rpc) {
     try {
       const st = this.states && this.states.get(raw);
       if (st && st.seqno !== null && st.seqno !== undefined) return { seqno: st.seqno, src: 'memory' };
-      const waited = this.states && typeof this.states.waitSeqno === 'function'
-        ? await this.states.waitSeqno(raw, this.waitMs) : null;
-      if (waited !== null && waited !== undefined) return { seqno: waited, src: 'prime' };
+      //  وضعیت معلوم ولی seqno نامعلوم: nonexist/uninit ⇒ seqno=0 (بدون هیچ درخواست)
+      if (st && (st.status === 'nonexist' || st.status === 'uninit') && st.primed) {
+        return { seqno: 0, src: 'status' };
+      }
     } catch (e) { /* حافظه نباید مسیر را بشکند */ }
-    if (rpc && typeof rpc.seqno === 'function') {
-      try {
-        const seqno = await Promise.race([rpc.seqno(raw), new Promise((r) => setTimeout(() => r(null), 900))]);
-        if (seqno !== null) return { seqno, src: 'rpc' };
-      } catch (e) { /* نامعلوم */ }
-    }
+    const asWin = (p, src) => Promise.resolve(p).then(
+      (v) => (v === null || v === undefined) ? new Promise(() => {}) : { seqno: v, src },
+      () => new Promise(() => {}),
+    );
+    const waitP = (this.states && typeof this.states.waitSeqno === 'function')
+      ? this.states.waitSeqno(raw, this.waitMs) : Promise.resolve(null);
+    const rpcP = (rpc && typeof rpc.seqno === 'function')
+      ? Promise.race([rpc.seqno(raw), new Promise((r) => setTimeout(() => r(null), 1200))])
+      : Promise.resolve(null);
+    const res = await Promise.race([
+      asWin(waitP, 'prime'),
+      asWin(rpcP, 'rpc'),
+      new Promise((r) => setTimeout(() => r(null), 1500)),
+    ]);
+    if (res && res.seqno !== null && res.seqno !== undefined) return res;
     return { seqno: null, src: 'unknown' };
   }
 

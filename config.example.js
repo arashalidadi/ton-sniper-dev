@@ -186,7 +186,7 @@ const PRIME = { enabled: true, keys: [], concurrency: 0, timeoutMs: 90000 };
 //    maxTotal   سقف کل ارسال هر واریز — محافظ منابع (env: SNIPER_SHADOW_MAX)
 //    providers  'toncenter' | 'tonapi' | هر دو — با هر provider، **همهٔ** کلیدهایش استفاده می‌شود
 //    keys/taKeys محدودکردن کلیدها (خالی = همه) — env: SNIPER_SHADOW_KEYS / SNIPER_SHADOW_TA_KEYS
-//    waitMs     حداکثر انتظار برای seqno از حافظه (صفر درخواست؛ فقط اگر معلوم نبود)
+//    waitMs     حداکثر انتظار برای seqno از حافظه (۸۰ms؛ خواندن RPC هم‌زمان با آن مسابقه می‌دهد)
 //    verbose    یک خط لاگ برای هر دور (env: SNIPER_SHADOW_VERBOSE=1)
 //  خاموش‌کردن: SNIPER_SHADOW=0
 const SHADOW = {
@@ -198,7 +198,7 @@ const SHADOW = {
   providers: ['toncenter'],
   keys: [],
   taKeys: [],
-  waitMs: 250,
+  waitMs: 80,
   verbose: false,
 };
 
