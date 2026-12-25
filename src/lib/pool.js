@@ -180,13 +180,20 @@ class BocPool {
    * کل پنجرهٔ مسابقه با BOCهای مرده تلف می‌شد. حالا اولین «state» یعنی:
    * خواندن فوری seqno + (اگر عوض شده) بازسازی سریع (۰٫۳۵ms/BOC ⇒ ۳۴۰ BOC ≈ ۱۲۰ms).
    */
-  async refreshIfChanged(reason) {
+  async refreshIfChanged(reason, opts) {
     if (this._refreshing) return false;
     this._refreshing = true;
     try {
       const prev = this.seqnoKnown ? this.seqnoCache : null;
       this.lastSeqnoAt = 0;              // cache ۱ ثانیه‌ای را دور بزن
-      const s = await this._readSeqno();
+      //  force = «حافظه را باور نکن، از زنجیره بخوان». لازم است وقتی provider پیام ما را
+      //  با «seqno/state غلط» رد کرد: حافظه می‌گوید X، زنجیره می‌گوید Y، و فقط Y درست است.
+      let s;
+      if (opts && opts.force && this.rpc && typeof this.rpc.seqno === 'function') {
+        try { s = await this.rpc.seqno(this.builder.address); } catch (e) { s = await this._readSeqno(); }
+      } else {
+        s = await this._readSeqno();
+      }
       if (prev === null || s !== prev) {
         if (this.logj) this.logj.write({ type: 'seqno-refresh', tag: this.tag, from: prev, to: s, reason, ts: Date.now() });
         this.rebuild(reason);
@@ -234,6 +241,29 @@ class BocPool {
     this.neverExpire = v === 0;
     if (this.logj) this.logj.write({ type: 'seqno-ws', tag: this.tag, from: prev, to: v, reason: reason || 'ws', ts: Date.now() });
     this.rebuild(reason || 'ws-seqno');
+    return true;
+  }
+
+  /**
+   * seqno را با زور روی یک عدد می‌گذارد و بازمی‌سازد — بدون خواندن زنجیره.
+   * لازم برای حالت نابودگر (sendMode&32): بعد از برداشت موفق، حساب نابود شده و seqno
+   * «قطعاً» صفر است؛ اگر همان لحظه از زنجیره بخوانیم ممکن است هنوز ۱ برگردد و استخر
+   * با BOC بی‌stateInit پر شود (همان باگ ۲۰۲۶-۱۲).
+   */
+  forceSeqno(n, reason) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v < 0) return false;
+    const prev = this.seqnoKnown ? this.seqnoCache : null;
+    //  عمداً rebuild() صدا نمی‌شود: آن seqnoKnown را false می‌کند و پمپ دوباره از زنجیره
+    //  می‌خواند — همان چیزی که نباید بشود (زنجیره ممکن است هنوز ۱ بگوید).
+    this.items.length = 0;
+    this.lastRebuild = Date.now();
+    this.seqnoCache = v;
+    this.seqnoKnown = true;
+    this.neverExpire = v === 0;
+    this.lastSeqnoAt = Date.now();
+    if (this.logj) this.logj.write({ type: 'seqno-force', tag: this.tag, from: prev, to: v, reason: reason || 'force', ts: Date.now() });
+    this._pump();
     return true;
   }
 

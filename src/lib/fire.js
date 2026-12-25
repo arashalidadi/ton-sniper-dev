@@ -18,6 +18,13 @@ const axios = require('axios');
 const http = require('http');
 const https = require('https');
 
+
+/** exitcode را از بدنهٔ 406/500 بیرون می‌کشد — برای تشخیص دقیق (33=seqno، 34=subwallet، 35=امضا/انقضا، -13=موجودی) */
+function exitCodeOf(body) {
+  const m = /exit[_ ]?code\s*[=:]\s*(-?\d+)/i.exec(String(body || ''));
+  return m ? Number(m[1]) : null;
+}
+
 class Burster {
   constructor(opts) {
     this.net = opts.net;
@@ -43,6 +50,10 @@ class Burster {
     //  باگ واقعی ۲۰۲۶-۱۲: این کار انجام نمی‌شد؛ حافظه seqno کهنه می‌ماند، استخر با seqno
     //  قدیمی بازسازی می‌شد و همهٔ شلیک‌های بعدی «state» می‌خوردند.
     this.onOk = opts.onOk || null;
+    //  sendMode & 32 (destroyIfZero) ⇒ پیامِ موفق، حساب را نابود می‌کند و seqno دوباره صفر
+    //  می‌شود. اگر این را ندانیم، seqno حافظه یک واحد جلو می‌ماند و پیام بعدی برای حسابِ
+    //  ناموجود بدون stateInit ساخته می‌شود ⇒ «Failed to unpack account state» (باگ ۲۰۲۶-۱۲).
+    this.destroyMode = ((Number(opts.sendMode) || 0) & 32) !== 0;
     this.logj = opts.logj;
     this.onBurstEnd = opts.onBurstEnd || (() => {});
     //  ── سوکت‌ها: اندازه‌گیری محلی نشان داد که اگر استخر سوکت سرد باشد و ۱۰۰ درخواست
@@ -235,9 +246,13 @@ class Burster {
         //  بدون آن «۴۰۶» و «۵۰۰» از هم قابل تفکیک نبودند و علت رد شدن پیام معلوم نمی‌شد.
         //  در حالت خاموش (tRec=null) فقط res.resume() ⇒ هزینهٔ صفر.
         let eb = '';
-        if (tRec && res.statusCode >= 300) {
+        //  بدنهٔ خطا همیشه خوانده می‌شود (فقط status >= 300، حداکثر ۶۰۰ کاراکتر).
+        //  چرا ۶۰۰ و نه ۲۰۰: بدنهٔ واقعی provider این شکل است
+        //    «... rejected by transaction <64hex>:\nexitcode=33, steps=0, gas_used=0»
+        //  و با برش ۲۰۰ کاراکتری، خودِ exitcode بیرون می‌افتاد (اندازه‌گیری روی کپچر مین‌نت).
+        if (res.statusCode >= 300) {
           res.setEncoding('utf8');
-          res.on('data', (c) => { if (eb.length < 200) eb += c; });
+          res.on('data', (c) => { if (eb.length < 600) eb += c; });
         } else {
           res.resume();
         }
@@ -247,7 +262,7 @@ class Burster {
             if (eb) tRec.e = eb.slice(0, 200).replace(/\s+/g, ' ');
             tr.record(tRec);
           }
-          resolve({ status: res.statusCode, errBody: eb ? eb.slice(0, 200) : null });
+          resolve({ status: res.statusCode, errBody: eb ? eb.slice(0, 600) : null });
         });
       });
       req.on('error', (e) => {
@@ -298,7 +313,20 @@ class Burster {
           this._requestSeqnoRefresh(state, 'ok');
         }
         else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT, t0, r.errBody); return; }
-        else if (kind === 'state') { st.state++; this._requestSeqnoRefresh(state, 'state'); }
+        else if (kind === 'state') {
+          st.state++;
+          //  چه کدی زنجیره برگرداند؟ (33=seqno کهنه، 34=subwallet، 35=امضا/انقضا، -13=موجودی)
+          const ec = exitCodeOf(r.errBody);
+          if (ec !== null) {
+            st.ec = st.ec || new Map();
+            st.ec.set(ec, (st.ec.get(ec) || 0) + 1);
+            state.lastExit = ec;
+          }
+          //  زنجیره پیام را رد کرد ⇒ حافظهٔ seqno را باور نکن؛ از زنجیره بخوان و بازسازی کن
+          const p2 = this.getPool(state.walletId, state.version);
+          if (p2 && typeof p2.refreshIfChanged === 'function') p2.refreshIfChanged('fire-state', { force: true });
+          this._requestSeqnoRefresh(state, 'state');
+        }
         else st.err++;
         this._stat(ep, kind);
         this._logFire(state, ep, token.keyId, item, r.status, kind, ms, plannedT, t0, r.errBody);
@@ -366,11 +394,21 @@ class Burster {
       state: { TA: state.TA.state, TC: state.TC.state },
       miss: { TA: state.TA.miss, TC: state.TC.miss },
       err: { TA: state.TA.err, TC: state.TC.err },
+      //  نگاشت exitcode → تعداد (کلید رشته‌ای تا در JSON درست بیاید)
+      exit: {
+        TA: Object.fromEntries(state.TA.ec || new Map()),
+        TC: Object.fromEntries(state.TC.ec || new Map()),
+      },
       perKey: { TA: Object.fromEntries(state.TA.perKey), TC: Object.fromEntries(state.TC.perKey) },
       ts: Date.now(),
     };
     this.logj.write(summary);
-    console.log(`[FIRE-END] ${state.key} TA=${summary.fired.TA} TC=${summary.fired.TC} | ok ${summary.ok.TA}+${summary.ok.TC} | 429 ${summary.rl.TA}+${summary.rl.TC} | state ${summary.state.TA}+${summary.state.TC} | استخرخالی ${summary.miss.TA + summary.miss.TC}${state.aborted ? ' | قطع زودهنگام' : ''}`);
+    const ecAll = {};
+    for (const side of ['TA', 'TC']) for (const [k, v] of Object.entries(summary.exit[side])) ecAll[k] = (ecAll[k] || 0) + v;
+    const ecTxt = Object.keys(ecAll).length
+      ? ' | exit ' + Object.entries(ecAll).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(' ')
+      : '';
+    console.log(`[FIRE-END] ${state.key} TA=${summary.fired.TA} TC=${summary.fired.TC} | ok ${summary.ok.TA}+${summary.ok.TC} | 429 ${summary.rl.TA}+${summary.rl.TC} | state ${summary.state.TA}+${summary.state.TC} | استخرخالی ${summary.miss.TA + summary.miss.TC}${ecTxt}${state.aborted ? ' | قطع زودهنگام' : ''}`);
     this.onBurstEnd(state.key, state);
   }
 

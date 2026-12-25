@@ -12,3 +12,6 @@ config.js
 .DS_Store
 npm-install.log
 config.js.bak-*
+
+# ── هارنس تست محلی (زنجیرهٔ تقلبی + سید آزمایشی) — هیچ‌وقت کامیت نشود ──
+hx/

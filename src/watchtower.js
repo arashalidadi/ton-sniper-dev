@@ -282,9 +282,16 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       return v === undefined ? null : v;
     });
   }
+  //  آدرس‌هایی که همین لحظه با برداشت موفق نابود شده‌اند: تا ۱۵ ثانیه، هیچ seqno
+  //  بالاتری از استریم/زنجیره باور نمی‌شود. دلیل: رویدادهای در صف، seqno=۱ را نشان
+  //  می‌دهند در حالی که حساب نابود شده و seqno واقعی صفر است (باگ ۲۰۲۶-۱۲).
+  const destroyedAt = new Map();
   states.onSeqno((raw, n, meta) => {
     const pl = poolByRaw.get(raw);
-    if (pl) pl.applySeqno(n, 'ws:' + (meta && meta.reason));
+    if (!pl) return;
+    const d = destroyedAt.get(raw);
+    if (d && Date.now() - d < 15000 && Number(n) !== 0) return;
+    pl.applySeqno(n, 'ws:' + (meta && meta.reason));
   });
   states.onBalance(() => { /* پنل از status.json می‌خواند */ });
 
@@ -292,8 +299,11 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   //  سایه: پیش‌فرض **خاموش** (خواستهٔ کاربر ۲۰۲۶-۱۲: «فعلاً سایه را کلاً خاموش کن»).
   //  روشن‌کردن: SNIPER_SHADOW=1 یا SHADOW.enabled:true در config — مسیر کد دست‌نخورده و کامل.
   const shCfg = Object.assign({ enabled: false, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 80, verbose: false }, cfg.SHADOW || {});
-  if (String(process.env.SNIPER_SHADOW || '') === '0') shCfg.enabled = false;
-  if (String(process.env.SNIPER_SHADOW || '') === '1') shCfg.enabled = true;
+  //  سایه فقط با SNIPER_SHADOW=1 روشن می‌شود — حتی اگر config بگوید true.
+  //  (خواستهٔ صریح کاربر ۲۰۲۶-۱۲: «سایه را کلاً خاموش کن» — هیچ مسیر موازیِ اضافه‌ای
+  //   روی همان seqno/کلیدها اجرا نشود تا استخر اصلی تمیز بماند.)
+  shCfg.enabled = String(process.env.SNIPER_SHADOW || '') === '1';
+  if (!shCfg.enabled) console.log('  شلیک سایه: خاموش (برای روشن‌کردن SNIPER_SHADOW=1)');
   if (process.env.SNIPER_SHADOW_COUNT) shCfg.count = Number(process.env.SNIPER_SHADOW_COUNT) || shCfg.count;
   if (process.env.SNIPER_SHADOW_WINDOW_MS) shCfg.windowMs = Number(process.env.SNIPER_SHADOW_WINDOW_MS);
   if (process.env.SNIPER_SHADOW_RPS) shCfg.rps = Number(process.env.SNIPER_SHADOW_RPS) || shCfg.rps;
@@ -363,14 +373,35 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     spreadMs: cfg.BURST.spreadMs,
     logj,
     getPool: (walletId, version) => pools.get(`${walletId}|${version}`),
+    sendMode: cfg.BURST.sendMode,
     //  «ok» یعنی زنجیره پیام ما را پذیرفت ⇒ seqno همان آدرس یک واحد جلو رفت.
     //  بدون این قلاب، حافظه تا پیام بعدی WS کهنه می‌ماند و شلیک بعدی «state» می‌خورد.
     onOk: (walletId, version, item) => {
-      for (const a of addrMap.values()) {
-        if (a.walletId === walletId && a.version === version) {
-          states.bumpSeqno(a.raw, 'send-ok', item && item.hash ? String(item.hash) : null);
-          return;
-        }
+      let rec = null;
+      for (const a of addrMap.values()) if (a.walletId === walletId && a.version === version) { rec = a; break; }
+      if (!rec) return;
+      const DESTROY = ((Number(cfg.BURST.sendMode) || 0) & 32) !== 0;
+      if (DESTROY) {
+        //  mode 162 = 128 (کل موجودی) + 32 (نابودی حساب) + 2 (نادیده‌گرفتن خطای اکشن)
+        //  ⇒ بعد از موفقیت، حساب نابود می‌شود و **seqno برمی‌گردد به صفر**.
+        //  باگ واقعی ۲۰۲۶-۱۲: این‌جا seqno را +۱ می‌کردیم؛ واریز بعدی روی همان آدرس با
+        //  seqno=1 و بدون stateInit ساخته می‌شد ⇒ provider: «Failed to unpack account
+        //  state» برای هر ۳۰ شلیک و هیچ برداشتی. حالا صفر می‌شود و بعد با یک خواندن
+        //  از زنجیره تأیید/اصلاح می‌شود.
+        destroyedAt.set(rec.raw, Date.now());
+        states.setSeqno(rec.raw, 0, 'send-ok-destroy', { force: true });
+        const pl0 = pools.get(`${walletId}|${version}`);
+        if (pl0) pl0.forceSeqno(0, 'destroy');
+        //  هیچ بازخوانیِ تأییدی نمی‌کنیم: بعد از نابودی، صفر «قطعیت» است و خواندنِ
+        //  دیرهنگامِ زنجیره فقط می‌تواند عدد میان‌راه (۱) را برگرداند و همان باگ را باز کند.
+        //  اگر واریز تازه‌ای برسد، مسیر deposit-on-empty / prime خودش دوباره می‌خواند.
+      } else {
+        states.bumpSeqno(rec.raw, 'send-ok', item && item.hash ? String(item.hash) : null);
+      }
+      //  در هر دو حالت استخر با seqno تازه بازسازی می‌شود (بدون هیچ درخواست)
+      if (!DESTROY) {
+        const pl = pools.get(`${walletId}|${version}`);
+        if (pl) pl.rebuild('send-ok');
       }
     },
   });
@@ -492,6 +523,19 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       return;
     }
     const t0 = Date.now();
+    //  واریز یعنی حساب تازه ساخته/فعال شده است. اگر حافظه هنوز «ناموجود/0» می‌گوید
+    //  درست است؛ ولی اگر seqno ای از دور قبل مانده بود، این‌جا با یک قاعدهٔ ساده اصلاح
+    //  می‌شود: واریز روی حسابی که موجودی‌اش صفر بود ⇒ حساب deploy شده با seqno=0.
+    //  (بدون هیچ درخواست: از حافظهٔ خودمان استفاده می‌کنیم.)
+    try {
+      const rawD = rawByKey.get(`${walletId}|${version}`);
+      const stD = rawD ? states.get(rawD) : null;
+      if (stD && (stD.balance === null || stD.balance <= 1000) && (stD.seqno === null || stD.seqno !== 0)) {
+        states.setSeqno(rawD, 0, 'deposit-on-empty', { force: true });
+        const pl = pools.get(`${walletId}|${version}`);
+        if (pl) pl.rebuild('deposit-on-empty');
+      }
+    } catch (e) { /* مسیر داغ */ }
     const link = explorerFor(walletId, version);
     const vTon = detail && detail.value ? ` — ${(Number(detail.value) / 1e9).toFixed(4)} TON` : '';
     //  اعلان واریز: همیشه (این هستهٔ کار است؛ بدون آن معلوم نیست چیزی رسیده یا نه)

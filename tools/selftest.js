@@ -749,6 +749,35 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       ok(got.length === 2, 'گزارش تراکنش: همان تراکنش دوبار گزارش نمی‌شود (dedupe)');
     }
 
+    //  ── حالت نابودگر (sendMode&32): بعد از برداشت موفق seqno صفر است، نه یک ──
+    //  باگ واقعی ۲۰۲۶-۱۲: بعد از برداشتِ موفق، seqno را +۱ می‌کردیم؛ استخر بعدی با
+    //  seqno=1 و **بدون stateInit** پر می‌شد ⇒ provider «Failed to unpack account
+    //  state» برای هر شلیک و هیچ برداشتی. این تست همان قرارداد را قفل می‌کند.
+    {
+      const { BocPool } = require('../src/lib/pool');
+      const { CommentSource } = require('../src/lib/comments');
+      const mk = (seqnoOf) => { const pl = new BocPool({
+        tag: 't', target: 4,
+        builder: { address: '0:' + 'f'.repeat(64), build: async (it, sq) => ({ boc: 'B' + sq + it.comment, hash: 'H', comment: it.comment, dest: it.destRaw, seqno: sq }) },
+        source: new CommentSource(['a', 'b', 'c', 'd', 'e'], ['0:' + 'c'.repeat(64)], 4, 'tg'),
+        rpc: { seqno: async () => 9 }, logj: null, seqnoRecheckMs: 0,
+      }); if (seqnoOf) pl.setSeqnoSource(seqnoOf); return pl; };
+
+      //  ۱) قرارداد forceSeqno: عدد را با زور پایین می‌آورد و در حافظه ثبت می‌کند
+      const p1 = mk(null);
+      p1.seqnoCache = 3; p1.seqnoKnown = true;
+      p1.forceSeqno(0, 'destroy');
+      ok(p1.seqnoCache === 0 && p1.seqnoKnown === true,
+        'استخر: forceSeqno(0) بعد از نابودی، seqno را در حافظه صفر می‌کند (نه ۱)');
+
+      //  ۲) و پمپ با همین صفر BOC می‌سازد ⇒ stateInit در پیام هست
+      const p2 = mk(() => 0).start();
+      for (let i = 0; i < 60 && p2.items.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+      ok(p2.items.length > 0 && p2.items.every((x) => x.seqno === 0),
+        'استخر: با seqno=0 همهٔ BOCها با stateInit ساخته می‌شوند (شرط deploy مجدد)');
+      p1.stop(); p2.stop();
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),
