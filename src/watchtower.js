@@ -38,6 +38,7 @@ const { Traffic } = require('./lib/traffic');
 const { KeyHealth } = require('./lib/keyhealth');
 const { AddrStates } = require('./lib/addrstates');
 const { Prime } = require('./lib/prime');
+const { proofFromState, proofFromChain } = require('./lib/proof');
 const { Shadow } = require('./lib/shadow');
 const { execFile, spawn } = require('child_process');
 
@@ -135,9 +136,6 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   // ---------- ۱) مقصد برداشت ----------
   const destList = (cfg.DEST.mode === 'pool' && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single];
   console.log(`  مقصد برداشت (${cfg.DEST.mode}): ${destList.length === 1 ? destList[0] : destList.length + ' آدرس چرخشی'}`);
-  if (MODE === 'production' && cfg.DEST.mode === 'single' && cfg.DEST.single === cfg.TREASURY.raw) {
-    console.log('  ⚠ حالت production با مقصد تکیِ خزانهٔ تست — برای پروداکشن واقعی DEST را تنظیم کنید');
-  }
 
   // ---------- ۲) آدرس‌ها و سازنده‌ها (هر ولت: listen و fire جدا) ----------
   const addrMap = new Map();   // hash -> {walletId, version, raw, friendly}
@@ -271,8 +269,11 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   states.onBalance(() => { /* پنل از status.json می‌خواند */ });
 
   //  شلیک سایه: در لحظهٔ تشخیص، همان دسته را با seqno حافظهٔ زنده از نو می‌سازد و موازی می‌فرستد
-  const shCfg = Object.assign({ enabled: true, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 80, verbose: false }, cfg.SHADOW || {});
+  //  سایه: پیش‌فرض **خاموش** (خواستهٔ کاربر ۲۰۲۶-۱۲: «فعلاً سایه را کلاً خاموش کن»).
+  //  روشن‌کردن: SNIPER_SHADOW=1 یا SHADOW.enabled:true در config — مسیر کد دست‌نخورده و کامل.
+  const shCfg = Object.assign({ enabled: false, count: 10, windowMs: 2000, rps: 0, maxTotal: 400, providers: ['toncenter'], keys: [], waitMs: 80, verbose: false }, cfg.SHADOW || {});
   if (String(process.env.SNIPER_SHADOW || '') === '0') shCfg.enabled = false;
+  if (String(process.env.SNIPER_SHADOW || '') === '1') shCfg.enabled = true;
   if (process.env.SNIPER_SHADOW_COUNT) shCfg.count = Number(process.env.SNIPER_SHADOW_COUNT) || shCfg.count;
   if (process.env.SNIPER_SHADOW_WINDOW_MS) shCfg.windowMs = Number(process.env.SNIPER_SHADOW_WINDOW_MS);
   if (process.env.SNIPER_SHADOW_RPS) shCfg.rps = Number(process.env.SNIPER_SHADOW_RPS) || shCfg.rps;
@@ -342,6 +343,16 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     spreadMs: cfg.BURST.spreadMs,
     logj,
     getPool: (walletId, version) => pools.get(`${walletId}|${version}`),
+    //  «ok» یعنی زنجیره پیام ما را پذیرفت ⇒ seqno همان آدرس یک واحد جلو رفت.
+    //  بدون این قلاب، حافظه تا پیام بعدی WS کهنه می‌ماند و شلیک بعدی «state» می‌خورد.
+    onOk: (walletId, version, item) => {
+      for (const a of addrMap.values()) {
+        if (a.walletId === walletId && a.version === version) {
+          states.bumpSeqno(a.raw, 'send-ok', item && item.hash ? String(item.hash) : null);
+          return;
+        }
+      }
+    },
   });
 
   // ---------- ۵) بعد از انفجار: نتیجه + شلیک مجدد در صورت پولِ مانده ----------
@@ -374,9 +385,31 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       try { info = await rpc.accInfo(rec.raw); } catch (e) { continue; }
       const bal = info.balance || 0;
       if (bal <= DUST) {
+        //  ── تأیید واقعی برداشت (رفع «گزارش فیک») ──
+        //  قبلاً صرفاً «موجودی صفر شد» را برداشت موفق حساب می‌کردیم؛ برای ولت خالی/نابود
+        //  یا وقتی RPC موجودی ۰ برمی‌گرداند، پیام «✅ برداشت شد» جعلی می‌رفت.
+        //  حالا فقط وقتی گزارش می‌دهیم که یک تراکنش خروجیِ واقعی به مقصد ما دیده باشیم —
+        //  اول از حافظهٔ استریم (بدون درخواست)، بعد در صورت نبود، یک درخواست زنجیره‌ای.
+        const stNow = states.get(rec.raw) || {};
+        let evidence = proofFromState(stNow, destList, tDetect - 3000);
+        if (!evidence) {
+          try {
+            const ch = await rpc.lastOutTo(rec.raw, destList, tDetect - 3000);
+            evidence = proofFromChain(ch, destList, tDetect - 3000);
+          } catch (e) { /* بدون شاهد ⇒ برداشت اعلام نمی‌شود */ }
+        }
+        const verified = !!evidence;
+        if (!verified) {
+          //  موجودی صفر/حساب ناموجود، ولی هیچ خروجی به مقصد ندیدیم ⇒ **برداشت رخ نداده**
+          console.log(`[EMPTY] ${key} موجودی صفر/ناموجود است ولی تراکنش خروجی به مقصد دیده نشد — گزارش برداشت صادر نمی‌شود (وضعیت: ${stNow.status || '؟'})`);
+          logj.write({ type: 'withdraw-unverified', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), status: stNow.status || null, balance: bal });
+          refireCount.delete(key);
+          return;
+        }
         const lat = Date.now() - tDetect;
-        console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (پول به مقصد رفت)`);
-        logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires });
+        console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (تراکنش خروجی به مقصد دیده شد${evidence && evidence.hash ? ' | ' + String(evidence.hash).slice(0, 12) : ''})`);
+        logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires,
+          verified: true, dest: evidence ? evidence.dest : null, value: evidence ? evidence.value : null, txHash: evidence && evidence.hash ? evidence.hash : null });
         competitor.recordWin(rec.walletId, rec.version);
         const winLink = explorerFor(rec.walletId, rec.version);
         tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمقصد: ${DEST_SHORT}\n${winLink}`);

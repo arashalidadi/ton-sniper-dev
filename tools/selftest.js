@@ -580,6 +580,115 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       ok(ctl.includes('pid_ok') && ctl.includes('kill_tree'), 'ctl.sh: PID غیرعددی امن است (pid_ok/kill_tree)');
     }
 
+    //  ── برداشت فقط با شاهدِ تراکنش (رفع گزارش فیک ۲۰۲۶-۱۲) ──
+    {
+      const { proofFromState, proofFromChain, sameAddr } = require('../src/lib/proof');
+      const dest = '0:' + 'b'.repeat(64);
+      const now = Date.now();
+      ok(!!proofFromState({ lastOut: { dest, value: 5e8, ts: now, hash: 'h1' } }, [dest], now - 3000),
+        'اثبات برداشت: خروجی به مقصد با مقدار>۰ ⇒ تأیید می‌شود');
+      ok(!proofFromState({ lastOut: { dest: '0:' + 'c'.repeat(64), value: 5e8, ts: now } }, [dest], now - 3000),
+        'اثبات برداشت: خروجی به آدرس دیگر ⇒ تأیید نمی‌شود');
+      ok(!proofFromState({ lastOut: { dest, value: 0, ts: now } }, [dest], now - 3000),
+        'اثبات برداشت: مقدار صفر ⇒ تأیید نمی‌شود');
+      ok(!proofFromState({ lastOut: { dest, value: 5e8, ts: now - 60000 } }, [dest], now - 3000),
+        'اثبات برداشت: تراکنش قدیمی‌تر از واریز ⇒ تأیید نمی‌شود');
+      ok(!proofFromState({}, [dest], now) && !proofFromState({ lastOut: null }, [dest], now),
+        'اثبات برداشت: بدون هیچ خروجی (ولت خالی/nonexist) ⇒ هرگز «برداشت شد» نمی‌گوید');
+      ok(!!proofFromChain({ dest, value: 1, ts: now, hash: 'h2' }, [dest], now - 3000)
+        && proofFromChain({ dest, value: 1, ts: now }, [dest], now - 3000).src === 'chain',
+        'اثبات برداشت: شاهد از زنجیره (getTransactions) هم پذیرفته می‌شود');
+      ok(sameAddr(dest, dest.toUpperCase().replace('0X', '0:')), 'اثبات برداشت: مقایسهٔ آدرس حرف‌بزرگ/کوچک حساس نیست');
+      //  موتور نباید دیگر «موجودی صفر» را به‌تنهایی برداشت بداند
+      const wt2 = fs.readFileSync(path.join(__dirname, '..', 'src', 'watchtower.js'), 'utf8');
+      ok(wt2.includes('proofFromState') && wt2.includes('proofFromChain') && wt2.includes("type: 'withdraw-unverified'"),
+        'موتور: گزارش برداشت فقط با شاهد تراکنش صادر می‌شود (وگرنه withdraw-unverified)');
+    }
+
+    //  ── seqno: پرایم ناقص نمی‌ماند + ok شلیک حافظهٔ seqno را جلو می‌برد ──
+    {
+      const http = require('http');
+      const { Prime } = require('../src/lib/prime');
+      const { AddrStates } = require('../src/lib/addrstates');
+      const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'sniper-prime-'));
+      const srv = http.createServer((req, res) => {
+        let b = ''; req.on('data', (c) => { b += c; });
+        req.on('end', () => {
+          setTimeout(() => {
+            let j = {}; try { j = JSON.parse(b); } catch (e) {}
+            const a = (j.params && j.params.address) || '';
+            const q = (parseInt(String(a).slice(-2), 16) || 0) % 3;
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ result: { wallet: true, balance: '0x' + (q * 1000).toString(16), account_state: q ? 'active' : 'uninit', seqno: q } }));
+          }, 25);
+        });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      const port = srv.address().port;
+      const st3 = new AddrStates({ net: 'testnet', dir: dir3 });
+      const p = new Prime({
+        net: 'testnet', endpoints: { toncenterRPC: `http://127.0.0.1:${port}/api/v2/jsonRPC` },
+        keys: [{ id: 'C1', key: 'k', caps: { testnet: 5 } }, { id: 'C2', key: 'k2', caps: { testnet: 5 } }],
+        states: st3, concurrency: 4, timeoutMs: 60000,
+      });
+      const addrs = Array.from({ length: 40 }, (_, i) => '0:' + (i + 1).toString(16).padStart(64, '0'));
+      const sum = await p.run(addrs);
+      ok(sum.done === 40 && (sum.phase === 'done'),
+        `پرایم: همهٔ ${40} آدرس کامل خوانده می‌شوند (نه نیمه‌کاره) — done=${sum.done} phase=${sum.phase}`);
+      ok(addrs.every((a) => st3.get(a) && st3.get(a).seqno !== null),
+        'پرایم: seqno هر آدرس در حافظه ذخیره شده است');
+      //  ok شلیک ⇒ seqno +1 بدون درخواست
+      const r1 = '0:' + 'd'.repeat(64);
+      st3.prime(r1, { seqno: 4, balance: 1e9, status: 'active', src: 'test' });
+      st3.bumpSeqno(r1, 'send-ok', 'txhash-1');
+      ok(st3.get(r1).seqno === 5, 'شلیک موفق: seqno حافظه یک واحد جلو می‌رود (بدون RPC)');
+      st3.bumpSeqno(r1, 'send-ok', 'txhash-1');
+      ok(st3.get(r1).seqno === 5, 'همان تراکنش دوباره seqno را جلو نمی‌برد (dedupe با هش)');
+      //  پیام‌های تکراری بدون هش (pending/confirmed/final) نباید seqno را متورم کنند
+      st3.bumpSeqno(r1, 'ws-out', null);
+      st3.bumpSeqno(r1, 'ws-out', null);
+      ok(st3.get(r1).seqno === 6, 'خروجی استریم: forward دقیقاً یک واحد (نه یک واحد به‌ازای هر پیام تکراری)');
+      srv.close();
+      try { fs.rmSync(dir3, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── hook شلیک: onOk صدا زده می‌شود و فقط برای «ok» ──
+    {
+      const { Burster } = require('../src/lib/fire');
+      const calls = [];
+      const b = new Burster({
+        net: 'testnet', endpoints: { tonapiSend: 'http://127.0.0.1:1', toncenterRPC: 'http://127.0.0.1:1' },
+        governor: { tokens: () => [], bench() {} }, burstMs: 10, echoGuardMs: 0,
+        logj: { write() {} }, getPool: () => ({ pop: () => ({ boc: 'BOC', hash: 'H', comment: 'c', dest: 'd', seqno: 3 }) }),
+        onOk: (w, v, item) => calls.push([w, v, item.hash]),
+      });
+      const poolItems = [];
+      b.getPool = () => ({ pop: () => (poolItems.pop() || { boc: 'BOC' + poolItems.length, hash: 'H1', comment: 'c', dest: 'd', seqno: 3 }) });
+      b._post = async () => ({ status: 200, errBody: null });
+      const state = {
+        key: 'W01|v4R2', walletId: 'W01', version: 'v4R2', meta: {}, t0: Date.now(), aborted: false,
+        TA: { slot: 0, fired: 0, ok: 0, rl: 0, err: 0, state: 0, miss: 0, perKey: new Map() },
+        TC: { slot: 0, fired: 0, ok: 0, rl: 0, err: 0, state: 0, miss: 0, perKey: new Map() },
+      };
+      b._fire(state, 'TC', { keyId: 'C1', key: 'k' }, Date.now());
+      await new Promise((r) => setTimeout(r, 120));
+      ok(calls.length === 1 && calls[0][2] === 'H1', 'شلیک ok: قلاب onOk با هش BOC صدا زده می‌شود (پایهٔ اصلاح seqno)');
+      b._post = async () => ({ status: 406, errBody: 'invalid seqno' });
+      b._fire(state, 'TC', { keyId: 'C1', key: 'k' }, Date.now());
+      await new Promise((r) => setTimeout(r, 120));
+      ok(calls.length === 1, 'شلیک state: قلاب onOk صدا زده نمی‌شود (seqno جلو نمی‌رود)');
+    }
+
+    //  ── پنل: safeHref باید داخل اسکریپت مرورگر تعریف شده باشد ──
+    {
+      const pj = fs.readFileSync(path.join(__dirname, 'panel.js'), 'utf8');
+      const clientStart = pj.indexOf('<script>\nvar BALREF');
+      const client = clientStart >= 0 ? pj.slice(clientStart) : '';
+      ok(client.includes('const safeHref'), 'پنل: safeHref داخل اسکریپت مرورگر تعریف شده (قبلاً ReferenceError ⇒ پنل خالی)');
+      ok(client.includes('function renderWallets') && client.includes("Q('wallets')") === false, 'پنل: جدول ولت‌ها با جاوااسکریپت رندر می‌شود');
+      ok(pj.includes('mergeAddrState') && client.includes('seqno '), 'پنل: seqno/وضعیت اکانت از حافظهٔ زنده نشان داده می‌شود');
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),

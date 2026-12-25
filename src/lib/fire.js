@@ -39,6 +39,10 @@ class Burster {
     this.warmTaPath = opts.warmTaPath === undefined ? '/v2/status' : String(opts.warmTaPath);
     this.warmTc = !!opts.warmTc;            // پیش‌گرم Toncenter لازم نیست (مسیر داغ TA است)
     this.getPool = opts.getPool;            // (walletId, version) => BocPool
+    //  هنگام «ok»: seqno همان آدرس در حافظهٔ زنده یک واحد جلو می‌رود (بدون هیچ درخواست).
+    //  باگ واقعی ۲۰۲۶-۱۲: این کار انجام نمی‌شد؛ حافظه seqno کهنه می‌ماند، استخر با seqno
+    //  قدیمی بازسازی می‌شد و همهٔ شلیک‌های بعدی «state» می‌خوردند.
+    this.onOk = opts.onOk || null;
     this.logj = opts.logj;
     this.onBurstEnd = opts.onBurstEnd || (() => {});
     //  ── سوکت‌ها: اندازه‌گیری محلی نشان داد که اگر استخر سوکت سرد باشد و ۱۰۰ درخواست
@@ -288,7 +292,11 @@ class Burster {
         const kind = (r.status >= 200 && r.status < 300) ? 'ok'
           : (r.status === 429 || r.status === 403) ? 'rl'
           : (r.status === 406 || r.status === 500) ? 'state' : 'err';
-        if (kind === 'ok') { st.ok++; this._requestSeqnoRefresh(state, 'ok'); }
+        if (kind === 'ok') {
+          st.ok++;
+          try { if (this.onOk) this.onOk(state.walletId, state.version, item); } catch (e) {}
+          this._requestSeqnoRefresh(state, 'ok');
+        }
         else if (kind === 'rl') { st.rl++; this.governor.bench(ep, token.keyId); this._stat(ep, 'rl'); this._logFire(state, ep, token.keyId, item, r.status, 'rl', ms, plannedT, t0, r.errBody); return; }
         else if (kind === 'state') { st.state++; this._requestSeqnoRefresh(state, 'state'); }
         else st.err++;

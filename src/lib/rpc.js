@@ -214,6 +214,52 @@ class RpcPool {
     }
     throw taErr || new Error('هیچ سرویسی BOC را نپذیرفت');
   }
+  /**
+   * آخرین پیام **خروجی** یک آدرس به یکی از مقصدهای ما، بعد از sinceMs.
+   * چرا لازم است: گزارش «برداشت انجام شد» قبلاً فقط از «موجودی صفر شد» استنتاج می‌شد
+   * و در نتیجه پیام فیک می‌داد (بدون هیچ تراکنشی). حالا تأیید از زنجیره می‌آید:
+   *   getTransactions (REST تون‌سنتر) → out_msgs[] → destination/value/utime
+   * فقط یک درخواست، فقط در لحظهٔ تسویه (خارج از مسیر داغ). خطا ⇒ null (هرگز «برد» جعلی).
+   * @param {string} addr raw
+   * @param {string[]} destRaws مقصدهای مجاز (raw)
+   * @param {number} sinceMs حداقل زمان تراکنش (ms)
+   */
+  async lastOutTo(addr, destRaws, sinceMs) {
+    const hashOf = (a) => {
+      const t = String(a == null ? '' : a);
+      if (t.includes(':')) return t.split(':')[1].toLowerCase();
+      try { return require('@ton/core').Address.parse(t).hash.toString('hex'); } catch (e) { return t.toLowerCase(); }
+    };
+    const want = new Set((destRaws || []).map(hashOf));
+    if (!want.size) return null;
+    const base = String(this.endpoints.toncenterRPC || '').replace(/jsonRPC\/?$/, '');
+    if (!base) return null;
+    for (let t = 0; t < Math.max(1, Math.min(3, this.readRing.size)); t++) {
+      const bucket = await this.readRing.take(1000);
+      const key = bucket ? bucket.key.key : (this.tcKeys[0] && this.tcKeys[0].key);
+      try {
+        const r = await axios.get(base + 'getTransactions', {
+          params: { address: addr, limit: 20 },
+          headers: { 'X-API-Key': key || '', 'content-type': 'application/json' },
+          httpsAgent: this.agent, timeout: 10000, validateStatus: () => true,
+        });
+        if (r.status === 429 || r.status === 403) { this.readRing.penalty(bucket, 4000); continue; }
+        if (r.status >= 300) continue;
+        const rows = (r.data && r.data.result) || [];
+        for (const tx of rows) {
+          const ts = Number(tx.utime || 0) * 1000;
+          if (!ts || ts < Number(sinceMs || 0) - 3000) continue;
+          for (const om of (tx.out_msgs || [])) {
+            if (om && om.destination && want.has(hashOf(om.destination)) && Number(om.value || 0) > 0) {
+              return { dest: String(om.destination), value: Number(om.value || 0), ts, hash: tx.transaction_id ? String(tx.transaction_id.hash || '') : null };
+            }
+          }
+        }
+        return null;
+      } catch (e) { /* تلاش بعدی */ }
+    }
+    return null;
+  }
 }
 
 module.exports = { RpcPool };

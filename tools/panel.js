@@ -337,6 +337,7 @@ function mergeAddrState(status) {
         n++;
       }
       if (live.seqno !== null && live.seqno !== undefined) rec.seqno = live.seqno;
+      if (live.status) rec.accStatus = live.status;      // active | uninit | nonexist | frozen
     }
   }
   return n;
@@ -526,6 +527,10 @@ var DESTN = ${(cfg.DEST && cfg.DEST.pool ? cfg.DEST.pool.length : 0)}; var STW =
 var NETNAME = ${JSON.stringify(NET)};
 const Q = (id) => document.getElementById(id);
 const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+//  باگ واقعی (۲۰۲۶-۱۲): این تابع فقط در کد سرور تعریف شده بود ولی داخل اسکریپت مرورگر
+//  صدا زده می‌شد ⇒ ReferenceError در renderWallets، کل tick() می‌ترکید و پنل هیچ چیزی
+//  نشان نمی‌داد (نه ولت، نه موجودی، نه seqno). حالا داخل خودِ اسکریپت هم هست.
+const safeHref = (u) => /^https:\\/\\/[a-z0-9.-]+(\\/|$)/i.test(String(u == null ? '' : u)) ? String(u) : '#';
 const fmtTon = (n, d=4) => (n/1e9).toFixed(d);
 const fmtTok = (n, dec) => { const v = Number(n||0)/Math.pow(10, dec||0); return v.toFixed(Math.min(9, dec||0)).replace(/\\.?0+$/,''); };
 const COLOR = { deposit:'cy', withdrawn:'ok', refire:'warn', 'burst-summary':'bl', 'burst-abort':'warn',
@@ -703,6 +708,7 @@ function renderWallets(d) {
         cell += '<div>TON: <b>' + (b.ton ? fmtTon(b.ton.balance) : '—') + '</b>'
           + (b.ton && b.ton.status === 'stream' ? ' <span class="sec" title="از استریم Toncenter — بدون درخواست REST">⚡</span>' : '')
           + (b.seqno !== undefined && b.seqno !== null ? ' <span class="dim sec">seqno ' + esc(b.seqno) + '</span>' : '')
+          + (b.accStatus ? ' <span class="' + (b.accStatus === 'active' ? 'sec' : 'dim') + '">' + esc(b.accStatus) + '</span>' : '')
           + (b.err ? ' <span class="bad sec">'+esc(b.err)+'</span>' : '') + '</div>';
         for (const j of (b.jettons||[])) {
           if (j.balance > 0) cell += '<div class="jrow"><span class="badge">' + esc(j.symbol) + ': <b>' + esc(fmtTok(j.balance, j.decimals)) + '</b></span>' +

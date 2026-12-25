@@ -406,12 +406,31 @@ class Listeners {
       if (obj.seqno !== undefined && obj.seqno !== null) this.states.setSeqno(self, Number(obj.seqno), 'ws-direct');
       if (obj.balance !== undefined && obj.balance !== null) this.states.setBalance(self, Number(obj.balance), 'ws-direct');
     }
-    // (ب) تراکنشِ خروجی از یکی از آدرس‌های ما ⇒ seqno+1
+    // (ب) تراکنشِ خروجی از یکی از آدرس‌های ما ⇒ seqno+1 + ثبت «کجا رفت»
+    //  هش تراکنش ممکن است در پیام pending نباشد؛ در آن حالت lt را به‌عنوان شناسه
+    //  می‌گیریم تا همان تراکنش دوباره seqno را جلو نبرد (باگ: با hash=null هر پیام
+    //  تکراری یک واحد اضافه می‌کرد ⇒ seqno متورم و همهٔ شلیک‌ها «state»).
     const outs = obj.out_msgs || obj.outMessages;
     if (self && Array.isArray(outs) && outs.length) {
-      const hash = obj.hash || obj.transaction_id || obj.tx_hash || obj.lt || null;
+      const hash = obj.hash || obj.transaction_id || obj.tx_hash || obj.lt || (obj.transaction_id && obj.transaction_id.lt) || null;
       this.states.bumpSeqno(self, 'ws-out', hash ? String(hash) : null);
       this.states.noteTx(self, { out: outs.length });
+      try {
+        for (const om of outs) {
+          const dest = om && (om.destination || om.dest || (om.destination_address) || null);
+          const val = om && (om.value !== undefined ? om.value : (om.msg_data && om.msg_data.value));
+          if (dest && typeof this.states.noteOut === 'function') {
+            this.states.noteOut(self, { dest, value: val, ts: obj.utime ? Number(obj.utime) * 1000 : Date.now(), hash });
+          }
+        }
+      } catch (e) { /* حافظه نباید بشکند */ }
+    }
+    // (ج) پیام ورودی به یکی از آدرس‌های ما (واریز) ⇒ ثبت برای گزارش‌های بعدی
+    if (self && !Array.isArray(outs) || (self && Array.isArray(outs) && outs.length === 0)) {
+      const im = obj.in_msg || obj.inMessage;
+      if (im && typeof im === 'object' && typeof this.states.noteIn === 'function') {
+        try { this.states.noteIn(self, { from: im.source || im.src, value: im.value, ts: obj.utime ? Number(obj.utime) * 1000 : Date.now(), hash: obj.hash }); } catch (e) {}
+      }
     }
     for (const k of Object.keys(obj)) {
       if (k === 'in_msg' || k === 'out_msgs' || k === 'inMessage' || k === 'outMessages') continue;

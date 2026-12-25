@@ -188,9 +188,9 @@ const PRIME = { enabled: true, keys: [], concurrency: 0, timeoutMs: 90000 };
 //    keys/taKeys محدودکردن کلیدها (خالی = همه) — env: SNIPER_SHADOW_KEYS / SNIPER_SHADOW_TA_KEYS
 //    waitMs     حداکثر انتظار برای seqno از حافظه (۸۰ms؛ خواندن RPC هم‌زمان با آن مسابقه می‌دهد)
 //    verbose    یک خط لاگ برای هر دور (env: SNIPER_SHADOW_VERBOSE=1)
-//  خاموش‌کردن: SNIPER_SHADOW=0
+//  روشن‌کردن: SNIPER_SHADOW=1 (پیش‌فرض ۲۰۲۶-۱۲: **خاموش** — به‌خواستهٔ کاربر)
 const SHADOW = {
-  enabled: true,
+  enabled: false,
   count: 10,
   windowMs: 2000,
   rps: 0,

@@ -178,12 +178,26 @@ class Prime {
   }
 
   /**
-   * پرایم همهٔ آدرس‌ها. هرگز throw نمی‌کند.
+   * پرایم همهٔ آدرس‌ها — **هرگز نیمه‌کاره رها نمی‌شود**.
+   *
+   * باگ واقعی ۲۰۲۶-۱۲ (گزارش کاربر: «تا ولت ۳۵ درست است، از آن به بعد هیچ»):
+   *   نسخهٔ قبلی یک setTimeout روی timeoutMs داشت و بعد از آن `_stopped = true` می‌کرد.
+   *   با ۲۶۴ آدرس و کلیدهای ۱-۲ rps، در ۹۰ ثانیه فقط ~۹۰ آدرس خوانده می‌شد و
+   *   **بقیه بدون seqno می‌ماندند** (بدون هیچ خطایی: failed=0). آن آدرس‌ها بعداً با
+   *   seqno نامعلوم/کهنه استخر می‌ساختند ⇒ شلیک‌های «state» و پنل خالی.
+   *
+   * حالا:
+   *   • «timeoutMs» = سقف **بی‌کاری** (اگر این مدت هیچ آدرسی جواب نداد، توقف) — نه سقف کل کار.
+   *   • سقف مطلق = max(timeoutMs, ۲.۵ ثانیه × تعداد آدرس) تا اجرای کامل ممکن باشد.
+   *   • تا سه پاس: هر آدرسِ ناموفق در پاس بعد دوباره خوانده می‌شود.
+   *   • پایان: خلاصهٔ صریح + فایل `runtime/prime-unprimed.json` با آدرس‌های باقی‌مانده.
+   * هرگز throw نمی‌کند.
    * @param {string[]} raws
    */
   async run(raws) {
     const list = [...new Set((raws || []).filter((a) => typeof a === 'string' && a.includes(':')))];
     this.total = list.length;
+    this.unprimed = [];
     if (!list.length) { this.phase = 'done'; return this.summary(); }
     if (!this.buckets.length) {
       this.phase = 'off';
@@ -192,38 +206,79 @@ class Prime {
     }
     this.phase = 'running';
     this.t0 = Date.now();
-    console.log(`[PRIME] شروع: ${list.length} آدرس | ${this.buckets.length} کلید (${this.buckets.map((b) => b.id).join(',')}) | هم‌زمانی ${this.concurrency} | سقف ${Math.round(this.timeoutMs / 1000)}s`);
+    //  سقف بی‌کاری: اگر این مدت هیچ پیشرفتی نبود، یعنی شبکه/کلیدها مرده‌اند
+    const stallMs = Math.max(15000, Number(this.timeoutMs) || 90000);
+    //  سقف مطلق: ۲.۵ ثانیه به‌ازای هر آدرس (کف ۹۰ ثانیه) — با کلیدهای کند هم تمام می‌شود
+    const hardMs = Math.max(stallMs, Math.min(45 * 60000, list.length * 2500));
+    console.log(`[PRIME] شروع: ${list.length} آدرس | ${this.buckets.length} کلید (${this.buckets.map((b) => b.id).join(',')}) | هم‌زمانی ${this.concurrency} | سقف بی‌کاری ${Math.round(stallMs / 1000)}s | سقف کل ${Math.round(hardMs / 1000)}s`);
     this._log({ type: 'prime-start', net: this.net, total: list.length, keys: this.buckets.map((b) => b.id), concurrency: this.concurrency, ts: this.t0 });
 
-    let idx = 0;
-    const timer = setTimeout(() => { this._stopped = true; }, this.timeoutMs);
-    if (timer.unref) timer.unref();
-    const worker = async () => {
-      for (;;) {
-        if (this._stopped) return;
-        const i = idx++;
-        if (i >= list.length) return;
-        const raw = list[i];
-        let got = null;
-        try { got = await this._one(raw); } catch (e) { got = null; }
-        if (got && (got.seqno !== null || got.balance !== null)) {
-          try { this.states.prime(raw, got); } catch (e) { /* حافظه نباید بشکند */ }
-          this.done++;
-        } else {
-          this.failed++;
+    let pending = list.slice();
+    const doneSet = new Set();
+    for (let pass = 1; pass <= 3 && pending.length; pass++) {
+      this._stopped = false;
+      this._lastProgress = Date.now();
+      const wd = setInterval(() => {
+        const idle = Date.now() - this._lastProgress;
+        if (idle > stallMs) { this._stopped = true; this.stallReason = `بی‌کاری ${Math.round(idle / 1000)}s`; }
+        else if (Date.now() - this.t0 > hardMs) { this._stopped = true; this.stallReason = 'سقف کل'; }
+      }, 500);
+      if (wd.unref) wd.unref();
+      if (pass > 1) console.log(`[PRIME] پاس ${pass}: ${pending.length} آدرس باقی‌مانده دوباره خوانده می‌شود`);
+
+      const retry = [];
+      let idx = 0;
+      let lastLog = 0;
+      const worker = async () => {
+        for (;;) {
+          if (this._stopped) return;
+          const i = idx++;
+          if (i >= pending.length) return;
+          const raw = pending[i];
+          let got = null;
+          try { got = await this._one(raw); } catch (e) { got = null; }
+          if (got && (got.seqno !== null || got.balance !== null)) {
+            try { this.states.prime(raw, got); } catch (e) { /* حافظه نباید بشکند */ }
+            if (!doneSet.has(raw)) { doneSet.add(raw); this.done++; }
+            this._lastProgress = Date.now();
+          } else {
+            retry.push(raw);
+          }
+          const seen = this.done + retry.length;
+          if (seen - lastLog >= 25) {
+            lastLog = seen;
+            const el = Math.round((Date.now() - this.t0) / 1000);
+            const rate = seen / Math.max(1, el);
+            const eta = Math.round((list.length - seen) / Math.max(0.05, rate));
+            console.log(`[PRIME] ${seen}/${list.length} در ${el}s (بازمانده ${retry.length}) | ETA ~${eta}s`);
+          }
         }
-        if ((this.done + this.failed) % 25 === 0) {
-          const el = Math.round((Date.now() - this.t0) / 1000);
-          console.log(`[PRIME] ${this.done + this.failed}/${list.length} در ${el}s (ناموفق ${this.failed})`);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(this.concurrency, list.length) }, worker));
-    clearTimeout(timer);
+      };
+      await Promise.all(Array.from({ length: Math.min(this.concurrency, pending.length) }, worker));
+      clearInterval(wd);
+      pending = retry;
+      if (this._stopped) break;          // شبکه مرده — تلاش بیشتر بی‌فایده است
+    }
+    this.failed = pending.length;
+    this.unprimed = pending.slice();
     this.ms = Date.now() - this.t0;
-    this.phase = this._stopped ? 'timeout' : 'done';
+    this.phase = pending.length ? (this._stopped ? 'timeout' : 'partial') : 'done';
     const st = this.states.stats();
-    console.log(`[PRIME] ${this.phase === 'done' ? 'تمام شد' : 'با سقف زمان بسته شد'} — ${this.done}/${list.length} آدرس در ${this.ms}ms (ناموفق ${this.failed}) | زنده ${st.active} | seqno>0: ${st.seqnoPos} | موجودی‌دار ${st.withBal}`);
+    if (this.unprimed.length) {
+      try {
+        const fs = require('fs'); const path = require('path');
+        const dir = path.join(__dirname, '..', '..', 'runtime');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'prime-unprimed.json'), JSON.stringify({ net: this.net, ts: Date.now(), count: this.unprimed.length, addrs: this.unprimed }, null, 0));
+      } catch (e) { /* دیسک — برنامه نباید بشکند */ }
+    }
+    console.log(`[PRIME] ${this.phase === 'done' ? '✅ کامل شد' : '⚠ ناقص'} — ${this.done}/${list.length} آدرس در ${this.ms}ms`
+      + `${this.unprimed.length ? ` | prime نشد: ${this.unprimed.length}${this.stallReason ? ' (' + this.stallReason + ')' : ''}` : ''}`
+      + ` | زنده ${st.active} | seqno>0: ${st.seqnoPos} | موجودی‌دار ${st.withBal}`);
+    if (this.unprimed.length) {
+      console.log('[PRIME] این آدرس‌ها در پاس‌های بعدی هم خوانده نشدند؛ استخرشان با RPC معمول seqno می‌گیرد (کندتر ولی درست).');
+      this._log({ type: 'prime-unprimed', net: this.net, count: this.unprimed.length, sample: this.unprimed.slice(0, 5), ts: Date.now() });
+    }
     this._log({ type: 'prime-done', net: this.net, phase: this.phase, ms: this.ms, done: this.done, failed: this.failed, total: list.length, stats: st, ts: Date.now() });
     return this.summary();
   }

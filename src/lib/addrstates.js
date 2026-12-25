@@ -27,7 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const EMPTY = () => ({ seqno: null, seqnoAt: 0, balance: null, balAt: 0, status: null, txAt: 0, seen: 0, primed: false });
+const EMPTY = () => ({ seqno: null, seqnoAt: 0, balance: null, balAt: 0, status: null, txAt: 0, seen: 0, primed: false, lastOut: null, lastIn: null });
 
 class AddrStates {
   constructor({ net, dir, logj, persistMs = 5000 }) {
@@ -56,6 +56,7 @@ class AddrStates {
           balance: v.balance ?? null, balAt: v.balAt || 0,
           status: v.status || null, txAt: v.txAt || 0, seen: v.seen || 0,
           primed: false,   // اسنپ‌شات = «حدسِ قبلی»، نه حقیقتِ زنجیره
+          lastOut: v.lastOut || null, lastIn: v.lastIn || null,
         });
       }
       if (this.map.size) console.log(`[STATE] ${this.map.size} آدرس از اسنپ‌شات قبلی بازیابی شد (prime جایگزینش می‌کند)`);
@@ -100,6 +101,15 @@ class AddrStates {
     if (txHash) {
       if (s._lastTx === txHash) return false;   // همان تراکنش دوباره گزارش شد
       s._lastTx = txHash;
+    } else {
+      //  پیام‌های pending/confirmed/finalized یک تراکنش معمولاً هش همراه ندارند و
+      //  پشت‌سرهم می‌آیند. بدون این پنجره، هر پیام یک واحد seqno را جلو می‌برد
+      //  (باگ واقعی: seqno متورم ⇒ تمام شلیک‌ها state). یک ثانیه کافی است چون
+      //  دو تراکنش واقعیِ پیاپی از یک ولت با فاصلهٔ کمتر از ۱ ثانیه عملاً رخ نمی‌دهد
+      //  (هر تراکنش باید اول تأیید شود).
+      const now = Date.now();
+      if (s._lastBumpAt && now - s._lastBumpAt < 1000) return false;
+      s._lastBumpAt = now;
     }
     const base = s.seqno === null ? 0 : s.seqno;
     return this.setSeqno(raw, base + 1, reason || 'ws-out');
@@ -204,9 +214,36 @@ class AddrStates {
     for (const cb of this._txCbs) { try { cb(raw, info || {}); } catch (e) {} }
   }
 
+  /**
+   * ثبت یک پیام **خروجی** دیده‌شده در استریم (تراکنش از این آدرس به جایی).
+   * چرا: گزارش «برداشت انجام شد» باید از استریم بیاید، نه از «موجودی صفر شد».
+   *   اینجا فقط واقعیتِ دیده‌شده ذخیره می‌شود: مقصد، مقدار، زمان، هش.
+   */
+  noteOut(raw, o) {
+    if (!o || !o.dest) return false;
+    const s = this.ensure(raw);
+    const rec = { dest: String(o.dest), value: Number(o.value || 0), ts: Number(o.ts || Date.now()), hash: o.hash ? String(o.hash) : null };
+    s.lastOut = rec;
+    this._touch();
+    if (this.logj) this.logj.write({ type: 'addr-out', net: this.net, addr: raw, dest: rec.dest, value: rec.value, hash: rec.hash, ts: rec.ts });
+    return true;
+  }
+
+  /** ثبت آخرین پیام ورودی (واریز) دیده‌شده در استریم */
+  noteIn(raw, i) {
+    if (!i) return false;
+    const s = this.ensure(raw);
+    s.lastIn = { from: i.from ? String(i.from) : null, value: Number(i.value || 0), ts: Number(i.ts || Date.now()), hash: i.hash ? String(i.hash) : null };
+    this._touch();
+    return true;
+  }
+
   snapshot() {
     const out = {};
-    for (const [k, v] of this.map) out[k] = { seqno: v.seqno, balance: v.balance, status: v.status, primed: !!v.primed, at: Math.max(v.seqnoAt, v.balAt, v.txAt) };
+    for (const [k, v] of this.map) {
+      out[k] = { seqno: v.seqno, balance: v.balance, status: v.status, primed: !!v.primed, at: Math.max(v.seqnoAt, v.balAt, v.txAt) };
+      if (v.lastOut) out[k].out = v.lastOut;
+    }
     return out;
   }
 
@@ -234,7 +271,7 @@ class AddrStates {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const obj = {};
-      for (const [k, v] of this.map) obj[k] = { seqno: v.seqno, seqnoAt: v.seqnoAt, balance: v.balance, balAt: v.balAt, status: v.status, txAt: v.txAt, seen: v.seen };
+      for (const [k, v] of this.map) obj[k] = { seqno: v.seqno, seqnoAt: v.seqnoAt, balance: v.balance, balAt: v.balAt, status: v.status, txAt: v.txAt, seen: v.seen, lastOut: v.lastOut || undefined, lastIn: v.lastIn || undefined };
       const tmp = this.file + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(obj));
       fs.renameSync(tmp, this.file);
