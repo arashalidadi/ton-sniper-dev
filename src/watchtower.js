@@ -182,6 +182,26 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
 
   const logj = createJsonl(path.join(__dirname, '..', 'logs', `watchtower-${NET}.jsonl`));
+
+  // ---------- جعبهٔ سیاه (اختیاری): هر درخواست/پاسخ در یک فایل ----------
+  //  SNIPER_CAPTURE=1 یا CAPTURE.enabled=true در config — خاموش = هیچ hook ای نصب نمی‌شود.
+  let capture = null;
+  const capCfg = Object.assign({ enabled: false, maxMb: 20 }, cfg.CAPTURE || {});
+  if (String(process.env.SNIPER_CAPTURE || '') === '1') capCfg.enabled = true;
+  if (String(process.env.SNIPER_CAPTURE || '') === '0') capCfg.enabled = false;
+  if (capCfg.enabled) {
+    try {
+      const capMod = require('./lib/capture');
+      capture = capMod.install({
+        dir: path.join(__dirname, '..', 'runtime', 'capture'),
+        net: NET, instance: process.env.SNIPER_INSTANCE || '',
+        keys: [...(tcEntries || []), ...(taEntries || [])],
+        maxBytes: Math.max(1, Number(capCfg.maxMb) || 20) * 1024 * 1024,
+        log: (m) => console.log(m),
+      });
+      console.log('  (برای گرفتن فایل: node tools/capture-bundle.js — یک فایل ماسک‌شده در diag/ می‌سازد)');
+    } catch (e) { console.log('  ⚠ CAPTURE نصب نشد: ' + (e && e.message)); }
+  }
   //  حافظهٔ زندهٔ آدرس‌ها: seqno/موجودی از استریم — درخواست شبکه فقط در بوت (اصل کاری)
   const states = new AddrStates({ net: NET, dir: path.join(__dirname, '..', 'runtime'), logj });
   const pools = new Map(); // walletId|version -> BocPool
@@ -379,46 +399,43 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (!rec) return;
     const t0 = Date.now();
     let refires = refireCount.get(key) || 0;
+    let chainAt = 0;
     while (Date.now() - t0 < S.OUTCOME.maxMs) {
       await new Promise((r) => setTimeout(r, S.OUTCOME.everyMs));
+      //  ۱) شاهد از حافظهٔ استریم (صفر درخواست) — اگر برداشت واقعاً انجام شده باشد،
+      //     همین‌جا معلوم می‌شود؛ حتی اگر موجودی هنوز در RPC صفر نشده باشد.
+      const stNow = states.get(rec.raw) || {};
+      let evidence = proofFromState(stNow, destList, tDetect - 3000);
       let info = null;
-      try { info = await rpc.accInfo(rec.raw); } catch (e) { continue; }
-      const bal = info.balance || 0;
-      if (bal <= DUST) {
-        //  ── تأیید واقعی برداشت (رفع «گزارش فیک») ──
-        //  قبلاً صرفاً «موجودی صفر شد» را برداشت موفق حساب می‌کردیم؛ برای ولت خالی/نابود
-        //  یا وقتی RPC موجودی ۰ برمی‌گرداند، پیام «✅ برداشت شد» جعلی می‌رفت.
-        //  حالا فقط وقتی گزارش می‌دهیم که یک تراکنش خروجیِ واقعی به مقصد ما دیده باشیم —
-        //  اول از حافظهٔ استریم (بدون درخواست)، بعد در صورت نبود، یک درخواست زنجیره‌ای.
-        const stNow = states.get(rec.raw) || {};
-        let evidence = proofFromState(stNow, destList, tDetect - 3000);
-        if (!evidence) {
-          try {
-            const ch = await rpc.lastOutTo(rec.raw, destList, tDetect - 3000);
-            evidence = proofFromChain(ch, destList, tDetect - 3000);
-          } catch (e) { /* بدون شاهد ⇒ برداشت اعلام نمی‌شود */ }
-        }
-        const verified = !!evidence;
-        if (!verified) {
-          //  موجودی صفر/حساب ناموجود، ولی هیچ خروجی به مقصد ندیدیم ⇒ **برداشت رخ نداده**
-          console.log(`[EMPTY] ${key} موجودی صفر/ناموجود است ولی تراکنش خروجی به مقصد دیده نشد — گزارش برداشت صادر نمی‌شود (وضعیت: ${stNow.status || '؟'})`);
-          logj.write({ type: 'withdraw-unverified', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), status: stNow.status || null, balance: bal });
-          refireCount.delete(key);
-          return;
-        }
+      try { info = await rpc.accInfo(rec.raw); } catch (e) { info = null; }
+      const gone = !info;                       // 404/خطا = حساب با mode 162 نابود شده
+      const bal = info ? (info.balance || 0) : 0;
+      //  ۲) اگر شاهد حافظه نبود و حساب خالی/نابود است، هر ~۲.۵ ثانیه یک نگاه به زنجیره
+      if (!evidence && (gone || bal <= DUST) && Date.now() - chainAt > 2500) {
+        chainAt = Date.now();
+        try { evidence = proofFromChain(await rpc.lastOutTo(rec.raw, destList, tDetect - 3000), destList, tDetect - 3000); } catch (e) {}
+      }
+      if (evidence) {
         const lat = Date.now() - tDetect;
-        console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (تراکنش خروجی به مقصد دیده شد${evidence && evidence.hash ? ' | ' + String(evidence.hash).slice(0, 12) : ''})`);
+        console.log(`[WIN] ${key} برداشت شد — تشخیص→تسویه = ${lat}ms (شاهد: ${evidence.src} | مقصد ${String(evidence.dest).slice(0, 10)}… | ${String(evidence.value)} nano)`);
         logj.write({ type: 'withdrawn', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), latencyMs: lat, refires,
-          verified: true, dest: evidence ? evidence.dest : null, value: evidence ? evidence.value : null, txHash: evidence && evidence.hash ? evidence.hash : null });
+          verified: true, proofSrc: evidence.src, dest: evidence.dest, value: evidence.value, txHash: evidence.hash || null });
         competitor.recordWin(rec.walletId, rec.version);
         const winLink = explorerFor(rec.walletId, rec.version);
-        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمقصد: ${DEST_SHORT}\n${winLink}`);
+        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمبلغ: ${(Number(evidence.value) / 1e9).toFixed(6)} TON\nمقصد: ${DEST_SHORT}\n${winLink}`);
         if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — ${lat}ms → ${DEST_SHORT} (${NET})`);
         refireCount.delete(key);
         return;
       }
+      if (gone && Date.now() - t0 > 12000) {
+        //  حساب رفته ولی هیچ خروجی به مقصد ندیدیم (شاهد ندارد) ⇒ ادعای برداشت نمی‌کنیم
+        console.log(`[EMPTY] ${key} حساب نابود/ناموجود شد ولی تراکنش خروجی به مقصد دیده نشد — گزارش برداشت صادر نمی‌شود`);
+        logj.write({ type: 'withdraw-unverified', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), reason: 'gone-no-proof' });
+        refireCount.delete(key);
+        return;
+      }
       // پول مانده روی ولت — شلیک مجدد با seqno تازه (اسپم قبل از واریز واقعی / واریز دیر / seqno کهنه)
-      const canRefire = refires < S.REFIRE.max
+      const canRefire = info && bal > DUST && refires < S.REFIRE.max
         && !burster.isBursting(key)
         && Date.now() - t0 > 600
         && Date.now() - (refireCount.get(key + ':at') || 0) > S.REFIRE.delayMs;
@@ -514,12 +531,39 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const keyHealth = new KeyHealth({ log: (m) => console.log(m) });
   console.log(`  کلیدهای WS: TONAPI=${taWsList.map((k) => k.id).join(',') || '—'} | Toncenter=${tcWsList.map((k) => k.id).join(',') || '—'}`);
 
+  // ---------- گزارش هر تراکنش (ورودی/خروجی) که روی آدرس‌های ما دیده می‌شود ----------
+  //  خواستهٔ کاربر: «هر تراکنشی که روی یک آدرس فاینالیز می‌شود گزارش شود — هم واریز هم برداشت»؛
+  //  نه گزارشِ ساختگی از روی موجودی. منبع: همان پیام‌های استریم (صفر درخواست).
+  const txrCfg = Object.assign({ enabled: true, tg: true, minTon: 0 }, cfg.TXREPORT || {});
+  if (String(process.env.SNIPER_TXREPORT || '') === '0') txrCfg.enabled = false;
+  if (String(process.env.SNIPER_TXREPORT || '') === '1') txrCfg.enabled = true;
+  if (String(process.env.SNIPER_TXREPORT_TG || '') === '0') txrCfg.tg = false;
+  const onTransaction = txrCfg.enabled ? (tx) => {
+    try {
+      logj.write({
+        type: 'tx', net: NET, walletId: tx.walletId, version: tx.version, dir: tx.dir,
+        value: tx.value, counterparty: tx.counterparty, hash: tx.hash, lt: tx.lt,
+        finality: tx.finality, source: tx.source, ts: tx.ts,
+      });
+    } catch (e) { /* لاگ */ }
+    const ton = tx.value / 1e9;
+    const arrow = tx.dir === 'in' ? '📥 ورودی' : '📤 خروجی';
+    console.log(`[TX] ${tx.walletId}/${tx.version} ${arrow} ${ton.toFixed(6)} TON | ${tx.finality} | ${String(tx.counterparty || '—').slice(0, 12)}…`);
+    if (txrCfg.tg && ton >= Number(txrCfg.minTon || 0)) {
+      const link = tx.hash ? `https://${NET === 'mainnet' ? '' : 'testnet.'}tonviewer.com/transaction/${tx.hash}` : '';
+      tg.send(`${arrow} ${tx.walletId}/${tx.version} — ${ton.toFixed(6)} TON\n`
+        + `${tx.dir === 'in' ? 'از' : 'به'}: ${String(tx.counterparty || '—')}\n`
+        + `وضعیت: ${tx.finality}${link ? `\n${link}` : ''}`);
+    }
+  } : null;
+
   const listeners = new Listeners({
     states,
     net: NET,
     endpoints: cfg.endpoints,
     addrMap,
     onDeposit,
+    onTransaction,
     logj,
     keyHealth,
     //  env برای تست/تنظیم سریع اولویت دارد: SNIPER_TA_MAX_ACCOUNTS
@@ -706,6 +750,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       prime: prime.summary(),
       shadow: shadow.summary(),
       runTag: source.tagInfo(),
+      capture: capture && capture.capture ? capture.capture.summary() : null,
     }),
     alerts,
   });

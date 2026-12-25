@@ -21,6 +21,9 @@ class Listeners {
     this.endpoints = opts.endpoints;
     this.addrMap = opts.addrMap;       // hash -> {walletId, version, raw, friendly}
     this.onDeposit = opts.onDeposit;   // ({walletId, version, source, detail}) => {}
+    //  گزارش هر تراکنش دیده‌شده روی آدرس‌های ما (ورودی/خروجی) — zero-request
+    this.onTransaction = opts.onTransaction || null;
+    this._txSeen = new Set();          // کلید دیده‌شده: raw|hash|lt|dir
     this.logj = opts.logj;
     //  کلیدها: رشته یا {id,key} — شناسه برای نمایش در پنل/`/ws` لازم است
     this.taKeys = normalizeKeys(opts.taKeys);
@@ -439,8 +442,85 @@ class Listeners {
     }
   }
 
+  /**
+   * گزارش یک تراکنش دیده‌شده روی آدرس‌های ما.
+   * خواستهٔ کاربر: «هر تراکنشی که روی یک آدرس فاینالیز می‌شود باید گزارش شود —
+   * هم ورودی هم برداشت» — نه اینکه فقط واریز گزارش شود یا چیزی از موجودی حدس زده شود.
+   * اینجا فقط واقعیتِ پیامِ استریم گزارش می‌شود (بدون هیچ درخواست).
+   */
+  _txReport(raw, info) {
+    if (!this.onTransaction) return;
+    const m = this.addrMap.get(raw);
+    if (!m) return;
+    const key = [raw, info.hash || '', info.lt || '', info.dir || '', info.finality || ''].join('|');
+    if (this._txSeen.has(key)) return;
+    if (this._txSeen.size > 5000) this._txSeen.clear();
+    this._txSeen.add(key);
+    try {
+      this.onTransaction({
+        walletId: m.walletId, version: m.version, raw,
+        dir: info.dir, value: Number(info.value || 0),
+        counterparty: info.counterparty || null,
+        hash: info.hash || null, lt: info.lt || null,
+        finality: info.finality || 'unknown',
+        ts: info.ts || Date.now(), source: info.source || 'stream',
+        comment: info.comment || null,
+      });
+    } catch (e) { /* گزارش نباید مسیر داغ را بشکند */ }
+  }
+
+  /** یک تراکنش از استریم: ورودی/خروجی + مقدار + طرف مقابل + وضعیت نهایی‌شدن */
+  _txFromObject(obj, finality, source) {
+    if (!obj || typeof obj !== 'object') return;
+    const accRaw = obj.account || obj.address || obj.acc;
+    const self = accRaw ? this._norm(accRaw) : null;
+    const known = self && this.addrMap.has(self) ? self : null;
+    const inMsg = obj.in_msg || obj.inMessage;
+    const outs = obj.out_msgs || obj.outMessages;
+    const hash = obj.hash || (obj.transaction_id && obj.transaction_id.hash) || null;
+    const lt = obj.lt || (obj.transaction_id && obj.transaction_id.lt) || null;
+    const ts = obj.utime ? Number(obj.utime) * 1000 : Date.now();
+    if (known) {
+      if (inMsg && typeof inMsg === 'object' && Number(inMsg.value || 0) > 0) {
+        this._txReport(known, {
+          dir: 'in', value: Number(inMsg.value), counterparty: inMsg.source || inMsg.src || null,
+          hash, lt, finality, ts, source, comment: inMsg.message || null,
+        });
+      }
+      if (Array.isArray(outs)) {
+        for (const om of outs) {
+          if (!om) continue;
+          this._txReport(known, {
+            dir: 'out', value: Number(om.value || 0), counterparty: om.destination || om.dest || null,
+            hash, lt, finality, ts, source, comment: om.message || null,
+          });
+        }
+      }
+    }
+    for (const om of (Array.isArray(outs) ? outs : [])) {
+      const destRaw = om && (om.destination || om.dest);
+      const dKnown = destRaw ? this._norm(destRaw) : null;
+      if (dKnown && this.addrMap.has(dKnown) && !known) {
+        this._txReport(dKnown, {
+          dir: 'in', value: Number(om.value || 0), counterparty: accRaw || null,
+          hash, lt, finality, ts, source, comment: om.message || null,
+        });
+      }
+    }
+  }
+
   /** جستجوی شکل واریز: in_msg به ولت ما، value>0، بدون out_msgs */
-  _handleTc(obj) { this._tcWalk(obj, 0); this._absorb(obj, 0); }
+  _handleTc(obj) {
+    this._tcWalk(obj, 0); this._absorb(obj, 0);
+    //  گزارش تراکنش‌ها (اگر خواسته شده باشد) — برای هر شکل پیامی که می‌رسد
+    try {
+      const fin = obj.finality || obj.finality_status || (obj.data && obj.data.finality) || 'unknown';
+      const src = 'toncenter-stream';
+      const list = Array.isArray(obj.data) ? obj.data : (obj.transactions || null);
+      if (Array.isArray(list)) for (const tx of list) this._txFromObject(tx, tx.finality || fin, src);
+      else this._txFromObject(obj, fin, src);
+    } catch (e) { /* مسیر داغ */ }
+  }
   _tcWalk(obj, depth) {
     if (!obj || typeof obj !== 'object' || depth > 6) return;
     const inMsg = obj.in_msg || obj.inMessage;

@@ -465,6 +465,7 @@ const PAGE = `<!doctype html>
   <a href="/dash">📊 داشبورد</a>
   <a href="/events" target="_blank" rel="noopener">📜 رویدادها (واریز/انفجار/برداشت)</a>
   <a href="/ws" target="_blank" rel="noopener">🔌 سلامت WS و کلیدها</a>
+  <a href="/capture" target="_blank" rel="noopener" title="هر درخواست و پاسخ خام (کلیدها ماسک شده) — برای عیب‌یابی">🕵️ جعبهٔ سیاه (capture)</a>
   <a href="/healthz" target="_blank">❤️ healthz</a>
 </div>
 <div class="sub" id="netinfo">…</div>
@@ -1016,6 +1017,26 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // ---------- جعبهٔ سیاه: دانلود آخرین فایل capture (ماسک‌شده) ----------
+  if (url.pathname === '/capture') {
+    if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
+    const dir = path.join(RUNTIME, 'capture');
+    let file = null;
+    try {
+      const list = fs.readdirSync(dir).filter((f) => /^capture-.*\.jsonl$/.test(f))
+        .map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m);
+      if (list.length) file = path.join(dir, list[0].f);
+    } catch (e) { /* خاموش */ }
+    if (!file) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('جعبهٔ سیاه خاموش است یا هنوز فایلی نیست.\nSNIPER_CAPTURE=1 را در .env بگذار و ری‌استارت کن.\n');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
+
   // ---------- صفحهٔ سلامت WS/کلیدها (سرور-ساید) ----------
   if (url.pathname === '/ws') {
     if (!authed(req)) { res.writeHead(401); res.end('unauthorized'); return; }
@@ -1131,7 +1152,7 @@ tr:hover td{background:#16202b}
 .nav a{margin-inline-end:14px}
 </style>
 <h1>📊 داشبورد <span class="dim">(هر ۱۰ ثانیه خودکار تازه می‌شود)</span></h1>
-<div class="nav"><a href="/">پنل اصلی</a><a href="/ws">سلامت WS</a><a href="/events">رویدادها</a><a href="/healthz">healthz</a></div>
+<div class="nav"><a href="/">پنل اصلی</a><a href="/ws">سلامت WS</a><a href="/events">رویدادها</a><a href="/capture">جعبهٔ سیاه</a><a href="/healthz">healthz</a></div>
 <div class="grid">${cards}</div>
 <div class="bar"><input id="q" placeholder="جستجو: W01 یا v4R2 یا آدرس…"><span class="dim">${rows.split('<tr').length - 1} ردیف — روی آدرس کلیک کن تا Tonviewer باز شود</span></div>
 <table><thead><tr><th>ولت</th><th>نسخه</th><th>آدرس (Tonviewer)</th><th>موجودی TON</th><th>seqno</th><th>اکانت</th><th>استخر</th><th>آخرین فعالیت</th></tr></thead>

@@ -689,6 +689,66 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       ok(pj.includes('mergeAddrState') && client.includes('seqno '), 'پنل: seqno/وضعیت اکانت از حافظهٔ زنده نشان داده می‌شود');
     }
 
+    //  ── جعبهٔ سیاه (capture): ماسک کلید + خلاصهٔ BOC + ثبت رکورد ──
+    {
+      const { Capture, summarizeBody } = require('../src/lib/capture');
+      const dirCap = fs.mkdtempSync(path.join(os.tmpdir(), 'sniper-cap-'));
+      const cap = new Capture({ dir: dirCap, net: 'testnet', instance: 't1', keys: [{ id: 'C02', key: 'SECRET-KEY-123' }] });
+      cap.record({ ep: 'https', host: 'toncenter.com', st: 200, kind: 'ok', req: summarizeBody(JSON.stringify({ id: 1, method: 'sendBoc', params: { boc: 'x'.repeat(500) }, key: 'SECRET-KEY-123' })) });
+      const txt = fs.readFileSync(cap.file, 'utf8');
+      ok(!txt.includes('SECRET-KEY-123'), 'جعبهٔ سیاه: کلید API هرگز در فایل نوشته نمی‌شود');
+      const rec = JSON.parse(txt.trim());
+      ok(rec.req.params.boc && rec.req.params.boc.len === 500 && typeof rec.req.params.boc.head === 'string',
+        'جعبهٔ سیاه: BOC فقط طول+سر+هش ذخیره می‌شود (نه پیام کامل)');
+      ok(cap.summary().lines === 1 && cap.summary().counts['https:200'] === 1, 'جعبهٔ سیاه: شمارش وضعیت‌ها درست است');
+      //  hook واقعی: یک درخواست بی‌ضرر به سرور محلی
+      const capMod = require('../src/lib/capture');
+      const inst = capMod.install({ dir: dirCap, net: 'testnet', instance: 't2', keys: [], log: () => {} });
+      const httpMod = require('http');
+      const srv2 = httpMod.createServer((rq, rs) => { rq.resume(); rs.writeHead(418); rs.end('teapot'); });
+      await new Promise((r) => srv2.listen(0, '127.0.0.1', r));
+      const p2 = srv2.address().port;
+      await new Promise((res) => {
+        const rq = httpMod.request({ host: '127.0.0.1', port: p2, path: '/x', method: 'POST' }, (rs2) => { rs2.resume(); rs2.on('end', res); });
+        rq.end('{"a":1}');
+      });
+      inst.stop(); srv2.close();
+      const all = fs.readdirSync(dirCap).map((f) => fs.readFileSync(path.join(dirCap, f), 'utf8')).join('');
+      ok(all.includes('"st":418') || all.includes('418'), 'جعبهٔ سیاه: hook واقعی http.request را می‌بیند و status را ثبت می‌کند');
+      try { fs.rmSync(dirCap, { recursive: true, force: true }); } catch (e) {}
+    }
+
+    //  ── گزارش تراکنش: هر ورودی/خروجی روی آدرس ما، یک‌بار ──
+    {
+      const { Listeners } = require('../src/lib/listen');
+      const got = [];
+      const l = new Listeners({
+        states: null, net: 'testnet', endpoints: {}, addrMap: new Map(), onDeposit: () => {},
+        onTransaction: (t) => got.push(t), logj: { write() {} }, keyHealth: { ok() {}, fail() {} },
+        taKeys: [], tcKeys: [], rpc: null,
+      });
+      const raw = '0:' + 'e'.repeat(64);
+      l.addrMap.set('e'.repeat(64), { walletId: 'W01', version: 'v4R2', raw, friendly: 'EQtest' });
+      l._txFromObject({
+        account: raw, utime: 1798220000, hash: 'TXHASH1', lt: '1001',
+        in_msg: { source: '0:' + 'a'.repeat(64), value: 10000000 },
+        out_msgs: [],
+      }, 'finalized', 'toncenter-stream');
+      ok(got.length === 1 && got[0].dir === 'in' && got[0].value === 10000000 && got[0].finality === 'finalized',
+        'گزارش تراکنش: واریز (ورودی) با مقدار و وضعیت finalized گزارش می‌شود');
+      l._txFromObject({
+        account: raw, utime: 1798220001, hash: 'TXHASH2', lt: '1002',
+        in_msg: null, out_msgs: [{ destination: '0:' + 'b'.repeat(64), value: 9990000 }],
+      }, 'finalized', 'toncenter-stream');
+      ok(got.length === 2 && got[1].dir === 'out' && got[1].counterparty.startsWith('0:'),
+        'گزارش تراکنش: برداشت (خروجی) با مقصد گزارش می‌شود');
+      l._txFromObject({
+        account: raw, utime: 1798220000, hash: 'TXHASH1', lt: '1001',
+        in_msg: { source: '0:x', value: 10000000 }, out_msgs: [],
+      }, 'finalized', 'toncenter-stream');
+      ok(got.length === 2, 'گزارش تراکنش: همان تراکنش دوبار گزارش نمی‌شود (dedupe)');
+    }
+
     //  ناوگان: fleet-bot باید نمونه‌ها را از fleet.json بخواند
     const fleetSrc = fs.readFileSync(path.join(__dirname, 'fleet-bot.js'), 'utf8');
     ok(fleetSrc.includes('instances') && fleetSrc.includes('x-ctl-token'),

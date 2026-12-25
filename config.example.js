@@ -257,6 +257,28 @@ const WITHDRAW = {
   maxAttempts: 15,         // سقف تلاش هر مأموریت (0 = بی‌نهایت؛ بعد از آن «ناکام» می‌شود)
 };
 
+// ─────────── ۱۲ب) جعبهٔ سیاه (Capture) — برای عیب‌یابیِ من روی سرورِ تو ───────────
+//  هر درخواست خروجی به Toncenter/TONAPI + پاسخ کاملش در runtime/capture/*.jsonl نوشته
+//  می‌شود. کلیدها ماسک می‌شوند و BOC فقط «طول + سر» ذخیره می‌شود.
+//    روشن:  SNIPER_CAPTURE=1   (یا enabled: true)
+//    گرفتن فایل برای من:  node tools/capture-bundle.js
+//    سپس:  git add diag/*.jsonl && git commit -m "diag: capture" && git push
+//  خاموش = هیچ hook ای نصب نمی‌شود (صفر هزینه). پیش‌فرض: خاموش.
+const CAPTURE = {
+  enabled: false,
+  maxMb: 20,          // چرخش فایل در این حجم
+};
+
+// ─────────── ۱۲ج) گزارش هر تراکنش روی آدرس‌های ما ───────────
+//  هر تراکنشِ دیده‌شده در استریم (ورودی/خروجی، هر وضعیت pending/confirmed/finalized)
+//  در لاگ به‌عنوان type:"tx" ثبت می‌شود و (اگر tg=true) در تلگرام هم می‌آید.
+//  کاملاً از استریم — بدون هیچ درخواست REST.
+const TXREPORT = {
+  enabled: true,
+  tg: true,           // ارسال به تلگرام
+  minTon: 0,          // فقط تراکنش‌های بزرگ‌تر از این مقدار (TON) گزارش شوند
+};
+
 // ─────────── ۱۲) endpointها (دست نزنید مگر سرویس عوض شود) ───────────
 const ENDPOINTS = {
   mainnet: {
@@ -280,7 +302,7 @@ module.exports = {
   WALLETS_24, WALLETS_12,
   TREASURY, DEST, COMMENTS,
   TONAPI_KEYS, TONCENTER_KEYS, TONAPI_WS_KEYS, TONCENTER_WS_KEYS,
-  BURST, STABILITY, PRIME, SHADOW, PANEL, TG, WITHDRAW, ENDPOINTS,
+  BURST, STABILITY, PRIME, SHADOW, PANEL, TG, WITHDRAW, ENDPOINTS, CAPTURE, TXREPORT,
   endpoints: ENDPOINTS[NETWORK],
   WALLETS: [
     ...WALLETS_24.map((w) => ({ ...w, words: 24, listen: w.listen || ALL_VERSIONS, fire: (w.fire === undefined ? ALL_VERSIONS : w.fire) })),
