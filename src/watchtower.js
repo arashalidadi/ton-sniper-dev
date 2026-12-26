@@ -37,6 +37,7 @@ const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
 const { KeyHealth } = require('./lib/keyhealth');
 const { Refresher } = require('./lib/refresher');
+const { txLink, addrLink, friendly, short } = require('./lib/links');
 const { AddrStates } = require('./lib/addrstates');
 const { Prime } = require('./lib/prime');
 const { proofFromState, proofFromChain } = require('./lib/proof');
@@ -202,6 +203,20 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   //  کدام مسیر (استخر P / سایه S) برنده شده. با SNIPER_RUN_TAG قابل تعیین است.
   const RUN_TAG = (String(process.env.SNIPER_RUN_TAG || '').trim()
     || ('k' + Math.random().toString(36).slice(2, 6))).replace(/\s+/g, '').slice(0, 12);
+  //  هش مقصدهای ما — برای اینکه در هر خروجی بفهمیم «به مقصد ما رفت» یا «نه»
+  const destHashes = new Set();
+  for (const d of destList) {
+    const m = String(d).match(/^0:([0-9a-f]{64})$/i);
+    if (m) destHashes.add(m[1].toLowerCase());
+    else { try { destHashes.add(require('@ton/core').Address.parse(d).hash.toString('hex')); } catch (e) {} }
+  }
+  const isOurDest = (addr) => {
+    if (!addr) return false;
+    const m = String(addr).match(/^0:([0-9a-f]{64})$/i);
+    if (m) return destHashes.has(m[1].toLowerCase());
+    try { return destHashes.has(require('@ton/core').Address.parse(String(addr)).hash.toString('hex')); } catch (e) { return false; }
+  };
+  const destIndexOf = (addr) => destList.findIndex((d) => d.toLowerCase() === String(addr).toLowerCase());
   const source = new CommentSource(cfg.COMMENTS, destList.length ? destList : ['0:' + '0'.repeat(64)], poolTarget, RUN_TAG);
   console.log('  ' + source.describe());
   console.log(`  پیشوند کامنت این اجرا: ${RUN_TAG}  (استخر: ${RUN_TAG}P-…  |  سایه: ${RUN_TAG}S-…)`);
@@ -469,7 +484,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
 
   async function runSettle(key, tDetect) {
     const rec = await accOf(key);
-    if (!rec) return;
+    if (!rec) { console.log(`[SETTLE] ${key} آدرس پیدا نشد — رد شد`); return; }
     const t0 = Date.now();
     let refires = refireCount.get(key) || 0;
     let chainAt = 0;
@@ -495,16 +510,28 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
           verified: true, proofSrc: evidence.src, dest: evidence.dest, value: evidence.value, txHash: evidence.hash || null });
         competitor.recordWin(rec.walletId, rec.version);
         const winLink = explorerFor(rec.walletId, rec.version);
-        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمبلغ: ${(Number(evidence.value) / 1e9).toFixed(6)} TON\nمقصد: ${DEST_TXT}\n${winLink}`);
+        const destIdx = destIndexOf(evidence.dest);
+        const destTxt = destIdx >= 0 ? `#${destIdx + 1} از ${destList.length}` : 'یکی از مقصدها';
+        const destAddr = friendly(NET, evidence.dest);
+        tg.send(
+          `✅ برداشت انجام شد — مالِ ما بود\n`
+          + `آدرس: ${rec.walletId}/${rec.version} (${lat}ms از تشخیص)\n`
+          + `مبلغ: ${(Number(evidence.value) / 1e9).toFixed(6)} TON\n`
+          + `مقصد: ${destTxt}\n${destAddr}\n${addrLink(NET, evidence.dest)}\n`
+          + (evidence.hash ? `تراکنش: ${txLink(NET, evidence.hash)}` : '')
+          + `\n${winLink}`,
+        );
         if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — ${lat}ms → ${DEST_TXT} (${NET})`);
         refireCount.delete(key);
         return;
       }
       if (gone && Date.now() - t0 > 12000) {
-        //  حساب رفته ولی هیچ خروجی به مقصد ندیدیم (شاهد ندارد) ⇒ ادعای برداشت نمی‌کنیم
-        console.log(`[EMPTY] ${key} حساب نابود/ناموجود شد ولی تراکنش خروجی به مقصد دیده نشد — گزارش برداشت صادر نمی‌شود`);
+        //  حساب رفته ولی هیچ خروجی به مقصد ندیدیم (شاهد ندارد) ⇒ ادعای برداشت نمی‌کنیم،
+        //  ولی حالا **دقیق** می‌گوییم پول کجا رفت (اگر اطلاعاتش را داشته باشیم).
+        console.log(`[EMPTY] ${key} حساب نابود/ناموجود شد ولی خروجی به مقصد دیده نشد — بررسی خروجی واقعی`);
         logj.write({ type: 'withdraw-unverified', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), reason: 'gone-no-proof' });
         refireCount.delete(key);
+        reportVerdict(key, rec, { tDetect, bal: 0, gone: true, why: 'gone-no-proof' });
         return;
       }
       // پول مانده روی ولت — شلیک مجدد با seqno تازه (اسپم قبل از واریز واقعی / واریز دیر / seqno کهنه)
@@ -523,11 +550,51 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         return; // پایان این انفجار دوباره startSettle می‌چیند
       }
     }
-    console.log(`[MISS] ${key} بعد از انفجار برداشته نشد — بررسی شود`);
+    console.log(`[MISS] ${key} بعد از انفجار برداشته نشد — بررسی خروجی واقعی`);
     logj.write({ type: 'no-withdrawal', net: NET, walletId: rec.walletId, version: rec.version, ts: Date.now(), refires });
     competitor.recordLoss({ walletId: rec.walletId, version: rec.version, ourLatencyMs: Date.now() - tDetect, source: 'settle-timeout' });
-    const missLink = explorerFor(rec.walletId, rec.version);
-    tg.send(`⚠️ ${key} برداشته نشد — احتمال برد رقیب\n${missLink}\nگزارش: ${JSON.stringify(competitor.summary())}`);
+    let balEnd = 0;
+    try { const i2 = await rpc.accInfo(rec.raw); balEnd = i2 ? (i2.balance || 0) : 0; } catch (e) { balEnd = 0; }
+    reportVerdict(key, rec, { tDetect, bal: balEnd, gone: false, why: 'settle-timeout' });
+  }
+
+  /**
+   * پیام قطعی «چه شد؟» — بر اساس **خروجی واقعی** روی زنجیره، نه حدس:
+   *   • خروجی به یکی از مقصدهای ما  ⇒ ما بردیم (با مقصد/مبلغ/لینک)
+   *   • خروجی به آدرس دیگر           ⇒ به آن آدرس رفت (رقیب یا نمونهٔ دیگر) + لینک
+   *   • هیچ خروجی نبود               ⇒ هیچ‌کس نبرد؛ پول روی آدرس است
+   */
+  async function reportVerdict(key, rec, { tDetect, bal, gone, why }) {
+    let out = null;
+    try { out = await rpc.lastOutAny(rec.raw, tDetect - 5000); } catch (e) { out = null; }
+    const balTxt = `${(Number(bal || 0) / 1e9).toFixed(4)} TON`;
+    const accLink = explorerFor(rec.walletId, rec.version);
+    logj.write({
+      type: 'verdict', net: NET, walletId: rec.walletId, version: rec.version, why,
+      outDest: out ? out.dest : null, outValue: out ? out.value : null, outHash: out ? out.hash : null,
+      ours: out ? isOurDest(out.dest) : null, balance: bal, ts: Date.now(),
+    });
+    if (out && isOurDest(out.dest)) {
+      const i = destIndexOf(out.dest);
+      tg.send(`✅ برداشت انجام شد — مالِ ما بود\nآدرس: ${key}\nمبلغ: ${(out.value / 1e9).toFixed(6)} TON\n`
+        + `مقصد: ${i >= 0 ? `#${i + 1} از ${destList.length}` : 'یکی از مقصدها'}\n${friendly(NET, out.dest)}\n${addrLink(NET, out.dest)}`
+        + (out.hash ? `\nتراکنش: ${txLink(NET, out.hash)}` : '')
+        + `\n${accLink}`);
+      return;
+    }
+    if (out) {
+      tg.send(`❌ برداشتِ ما نبود — به آدرس دیگری رفت\nآدرس: ${key}\n`
+        + `مبلغ: ${(out.value / 1e9).toFixed(6)} TON\n`
+        + `مقصدِ واقعی: ${friendly(NET, out.dest)}\n${addrLink(NET, out.dest)}\n`
+        + (out.hash ? `تراکنش: ${txLink(NET, out.hash)}` : '')
+        + `\n(این آدرس در DEST این نمونه نیست ⇒ رقیب، یا نمونهٔ دیگری از خودت)\n${accLink}`);
+      return;
+    }
+    if (gone || Number(bal || 0) <= DUST) {
+      tg.send(`⚠️ نه ما برداشتیم، نه خروجی دیده شد\nآدرس: ${key}\nحساب خالی/نابود شد ولی تراکنش خروجی با مبلغ > ۰ پیدا نشد\n${accLink}`);
+      return;
+    }
+    tg.send(`⚠️ هیچ‌کس نبرد — پول روی آدرس مانده\nآدرس: ${key}\nموجودی: ${balTxt}\n${accLink}`);
   }
 
   burster.onBurstEnd = (key, state) => {
@@ -590,6 +657,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         }
       }
     }
+    console.log(`[SETTLE] ${key} شروع بررسی نتیجه (حداکثر ${Math.round(S.OUTCOME.maxMs / 1000)}s)`);
     startSettle(key, (state.meta && state.meta.tDetect) || state.t0);
   };
 
@@ -749,10 +817,22 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     const arrow = tx.dir === 'in' ? '📥 ورودی' : '📤 خروجی';
     console.log(`[TX] ${tx.walletId}/${tx.version} ${arrow} ${ton.toFixed(6)} TON | ${tx.finality} | ${String(tx.counterparty || '—').slice(0, 12)}…`);
     if (txrCfg.tg && ton >= Number(txrCfg.minTon || 0)) {
-      const link = tx.hash ? `https://${NET === 'mainnet' ? '' : 'testnet.'}tonviewer.com/transaction/${tx.hash}` : '';
+      const link = txLink(NET, tx.hash);
+      let tag = '';
+      if (tx.dir === 'out' && tx.counterparty) {
+        if (isOurDest(tx.counterparty)) {
+          const i = destIndexOf(tx.counterparty);
+          tag = `\n🎯 مقصد ما${i >= 0 ? ` (#${i + 1} از ${destList.length})` : ''}`;
+        } else {
+          //  خروجیِ ما به آدرسی که در مقصدهای این نمونه نیست: یا رقیب است یا نمونهٔ دیگرِ خودمان
+          tag = '\n⚠️ به مقصدهای این نمونه نیست (رقیب یا نمونهٔ دیگر؟)';
+        }
+      }
       tg.send(`${arrow} ${tx.walletId}/${tx.version} — ${ton.toFixed(6)} TON\n`
-        + `${tx.dir === 'in' ? 'از' : 'به'}: ${String(tx.counterparty || '—')}\n`
-        + `وضعیت: ${tx.finality}${link ? `\n${link}` : ''}`);
+        + `${tx.dir === 'in' ? 'از' : 'به'}: ${friendly(NET, tx.counterparty) || '—'}`
+        + (tx.counterparty && tx.counterparty !== '—' ? `\n${addrLink(NET, tx.counterparty)}` : '')
+        + tag
+        + `\nوضعیت: ${tx.finality}${link ? `\n${link}` : ''}`);
     }
   } : null;
 

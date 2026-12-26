@@ -28,6 +28,7 @@ const PORT = Number(arg('port', process.env.SIM_PORT || 19100));
 const DEPOSITS = Number(arg('deposits', 3));
 const DESTS = Number(arg('dests', 1));   // >1 ⇒ حالت DEST.mode='pool' با همان تعداد آدرس
 const REFRESH_DELAY = Number(arg('refresh-delay', 800));   // برای شبیه‌سازی «حافظهٔ کهنه»
+const RIVAL = process.argv.includes('--rival');            // سناریوی «رقیب برنده شد»
 const BASE = `http://127.0.0.1:${PORT}`;
 const SEED_FILE = path.join(os.tmpdir(), 'ton-sniper-e2e-seed.json');
 
@@ -80,8 +81,8 @@ const STABILITY = {
   KEY_COOLDOWN_MS: 1000,
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 60 },
   LISTEN: { pollFallbackMs: 60000, pollBatch: 1, pollSpacingMs: 200, echoGuardMs: 3000, dedupMs: 400, tcMaxAddrs: 100, taMaxAccounts: 10 },
-  OUTCOME: { maxMs: 25000, everyMs: 400 },
-  REFIRE: { max: 2, delayMs: 500 },
+  OUTCOME: { maxMs: ${RIVAL ? 6000 : 25000}, everyMs: 400 },
+  REFIRE: { max: ${RIVAL ? 0 : 2}, delayMs: 500 },
   ALERTS: { onDeposit: false, onWin: false, onRefire: false },
 };
 const PRIME = { enabled: true, keys: [], concurrency: 4, timeoutMs: 20000 };
@@ -127,22 +128,24 @@ module.exports = {
   for (const [label, raw] of plan) {
     const before = (await get('/__state'))[K(raw)] || { outs: 0, seqno: 0 };
     const t0 = Date.now();
-    await get(`/__deposit?addr=${encodeURIComponent(raw)}&ton=0.01`);
+    await get(`/__deposit?addr=${encodeURIComponent(raw)}&ton=0.01${RIVAL ? '&drain=1' : ''}`);
     let st = null;
     for (let i = 0; i < 50; i++) {
       await sleep(400);
       st = (await get('/__state'))[K(raw)];
       if (st && st.outs > before.outs) break;
     }
-    const won = !!(st && st.outs > before.outs);
     const all = await get('/__state');
     const destTotal = dests.reduce((sum, d) => sum + ((all[d.split(':')[1].toLowerCase()] || { balance: 0 }).balance || 0), 0);
     const got = destTotal - lastDest;
+    const won = !!(st && st.outs > before.outs) && got > 0;
     results.push({ label, won, ms: Date.now() - t0, chain: st, treasury: destTotal, credited: got });
     console.log(`\n=== ${label}: ${won ? '✅ برد' : '❌ باخت'} در ${Date.now() - t0}ms — زنجیره ${JSON.stringify(st)} | مقصدها ${destTotal}${got > 0 ? ` (+${got})` : ''}`);
     lastDest = destTotal;
   }
 
+  if (RIVAL) { console.log('\n(منتظر verdict پس از پایان مهلت تسویه…)'); await sleep(9000); }
+  else { await sleep(Number(process.env.E2E_SETTLE_WAIT || 9000)); }   //  فرصت به تسویه/پیام برداشت و flush لاگ
   const log = (await get('/__log'));
   const txt = out.join('');
   console.log('\n--- خطوط کلیدی ---');
@@ -152,8 +155,25 @@ module.exports = {
   child.kill('SIGKILL');
   const won = results.filter((r) => r.won).length;
   const credited = results.filter((r) => r.credited > 0).length;
+  if (RIVAL) {
+    const vd = [];
+    try {
+      const lines = fs.readFileSync(path.join(ROOT, 'logs', 'watchtower-testnet.jsonl'), 'utf8').trim().split('\n');
+      for (const l of lines) { try { const d = JSON.parse(l); if (d.type === 'verdict') vd.push(d); } catch (e) {} }
+    } catch (e) {}
+    console.log(`\nverdict: ${vd.length} مورد | ours=false: ${vd.filter((v) => v.ours === false).length} | outDest نمونه: ${vd[0] ? vd[0].outDest : '—'}`);
+  }
   console.log(`\nمقصدها: ${DESTS} آدرس (حالت ${DESTS > 1 ? 'pool' : 'single'}) — ${credited}/${plan.length} برداشت به یکی از مقصدها رسید`);
   console.log(`نتیجه: ${won}/${plan.length} برد`);
   const expect = plan.length;
+  //  حالت --rival سناریوی باخت است: موفقیت = هیچ برداشتی به مقصد ما نرسد و verdict برای همه ثبت شود
+  if (RIVAL) {
+    const vd = (() => { try {
+      return fs.readFileSync(path.join(ROOT, 'logs', 'watchtower-testnet.jsonl'), 'utf8').trim().split('\n')
+        .map((l) => { try { return JSON.parse(l); } catch (e) { return null; } })
+        .filter((d) => d && d.type === 'verdict' && d.ours === false);
+    } catch (e) { return []; } })();
+    process.exit(credited === 0 && vd.length >= expect ? 0 : 1);
+  }
   process.exit(won === expect ? 0 : 1);
 })().catch((e) => { console.error('[E2E-ERR]', e); process.exit(2); });

@@ -245,6 +245,44 @@ class RpcPool {
    * @param {string[]} destRaws مقصدهای مجاز (raw)
    * @param {number} sinceMs حداقل زمان تراکنش (ms)
    */
+  /**
+   * آخرین پیام **خروجی** یک آدرس، بدون فیلتر مقصد — برای تشخیص «رقیب برد»:
+   * اگر خروجی به یکی از مقصدهای ما نرفت، همان آدرسِ مقصدِ واقعی را برمی‌گردانیم
+   * تا در گزارش تلگرام با لینک نشان داده شود. یک درخواست، فقط هنگام تسویه.
+   */
+  async lastOutAny(addr, sinceMs) {
+    const base = String(this.endpoints.toncenterRPC || '').replace(/jsonRPC\/?$/, '');
+    if (!base) return null;
+    for (let t = 0; t < Math.max(1, Math.min(3, this.readRing.size)); t++) {
+      const bucket = await this.readRing.take(1000);
+      const key = bucket ? bucket.key.key : (this.tcKeys[0] && this.tcKeys[0].key);
+      try {
+        const r = await axios.get(base + 'getTransactions', {
+          params: { address: addr, limit: 20 },
+          headers: { 'X-API-Key': key || '', 'content-type': 'application/json' },
+          httpsAgent: this.agent, timeout: 10000, validateStatus: () => true,
+        });
+        if (r.status === 429 || r.status === 403) { this.readRing.penalty(bucket, 4000); continue; }
+        if (r.status >= 300) continue;
+        const rows = (r.data && r.data.result) || [];
+        let best = null;
+        for (const tx of rows) {
+          const ts = Number(tx.utime || 0) * 1000;
+          if (!ts || ts < Number(sinceMs || 0) - 3000) continue;
+          for (const om of (tx.out_msgs || [])) {
+            if (!om || !om.destination) continue;
+            const v = Number(om.value || 0);
+            if (v <= 0) continue;
+            const cand = { dest: String(om.destination), value: v, ts, hash: tx.transaction_id ? String(tx.transaction_id.hash || '') : null };
+            if (!best || cand.ts > best.ts) best = cand;
+          }
+        }
+        return best;
+      } catch (e) { /* تلاش بعدی */ }
+    }
+    return null;
+  }
+
   async lastOutTo(addr, destRaws, sinceMs) {
     const hashOf = (a) => {
       const t = String(a == null ? '' : a);

@@ -15,7 +15,9 @@ class Alerts {
   /** هرگز پرتاب خطا نمی‌کند؛ هرگز مسیر داغ را معطل نمی‌کند (fire-and-forget) */
   send(text) {
     if (!this.enabled) return;
-    axios.post(`https://api.telegram.org/bot${this.cfg.tgToken}/sendMessage`, {
+    if (process.env.TG_LOG) console.log('[TG] ' + String(text).replace(/\n/g, ' ⏎ '));
+    const base = String(process.env.TG_API_BASE || 'https://api.telegram.org').replace(/\/+$/, '');
+    axios.post(`${base}/bot${this.cfg.tgToken}/sendMessage`, {
       chat_id: this.cfg.tgChatId,
       text,
     }, { httpsAgent: this.agent, timeout: 4000, validateStatus: () => true }).catch(() => {});

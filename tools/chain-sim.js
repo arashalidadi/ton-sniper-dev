@@ -181,9 +181,38 @@ const server = http.createServer((req, res) => {
       for (const [k, v] of state) out[k] = { deployed: v.deployed, balance: v.balance, seqno: v.seqno, outs: v.outs.length };
       return json(200, out);
     }
+    if (url === '/__rival') {
+      //  شبیه‌سازی «رقیب برد»: موجودی به یک آدرس غریبه می‌رود و تراکنش خروجی منتشر می‌شود
+      const q = new URLSearchParams(req.url.split('?')[1] || '');
+      const a = acc(q.get('addr'));
+      const to = q.get('to') || ('0:' + 'ee'.repeat(32));
+      const val = a.balance;
+      a.balance = 0;
+      a.deployed = false;
+      a.seqno = 0;
+      a.outs.push({ dest: to, value: val, ts: Date.now(), hash: 'rv' + (++msgSeq) });
+      publish({
+        account: '0:' + key(q.get('addr')), utime: Math.floor(Date.now() / 1000),
+        hash: 'rv' + (++msgSeq), lt: String(3000 + msgSeq), in_msg: null,
+        out_msgs: [{ destination: to, value: val }],
+      });
+      return json(200, { ok: true, to, value: val });
+    }
     if (url === '/__deposit') {
       const q = new URLSearchParams(req.url.split('?')[1] || '');
       const a = deposit(q.get('addr'), Number(q.get('ton') || 0.01));
+      //  drain=1 ⇒ همان لحظه «رقیب» موجودی را به یک آدرس غریبه می‌برد (سناریوی باخت)
+      if (q.get('drain')) {
+        const to = q.get('to') || ('0:' + 'ee'.repeat(32));
+        const val = a.balance;
+        a.balance = 0; a.deployed = false; a.seqno = 0;
+        a.outs.push({ dest: to, value: val, ts: Date.now(), hash: 'rv' + (++msgSeq) });
+        publish({
+          account: '0:' + key(q.get('addr')), utime: Math.floor(Date.now() / 1000),
+          hash: 'rv' + (++msgSeq), lt: String(3000 + msgSeq), in_msg: null,
+          out_msgs: [{ destination: to, value: val }],
+        });
+      }
       return json(200, { ok: true, deployed: a.deployed, balance: a.balance, seqno: a.seqno });
     }
     if (url === '/healthz' || url === '/v2/status') return json(200, { ok: true });

@@ -71,6 +71,7 @@ class TgBot {
    * اگر در ۵ ثانیهٔ اخیر پیام هم‌متن رفته باشد، تکرار نمی‌شود (ضد اسپم).
    */
   send(text) {
+    if (process.env.TG_LOG && text) console.log('[TG] ' + String(text).slice(0, 4000).replace(/\n/g, ' ⏎ '));
     if (!this.enabled || !text) return;
     const t = String(text).slice(0, 4000);
     const now = Date.now();
