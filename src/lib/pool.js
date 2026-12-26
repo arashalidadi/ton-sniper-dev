@@ -63,6 +63,7 @@ class BocPool {
     this._inPump = false;      // گارد: هرگز دو پمپ هم‌زمان (قبلاً pop/rebuild/timer پمپ‌ها را
                                // روی هم می‌انداختند ⇒ array از target بزرگ‌تر و رشد حافظه)
     this.hardCap = this.target + 20;
+    this._readyWaiters = new Set();   // منتظرانِ «استخر به اندازهٔ کافی پر شد»
   }
 
   get size() { return this.items.length; }
@@ -139,6 +140,7 @@ class BocPool {
         const item = await this.builder.build({ destRaw, comment }, this.seqnoCache);
         this.items.push(item);
         this.built++; builtInThisPass++;
+        if (this._readyWaiters.size) for (const f of [...this._readyWaiters]) { try { f(); } catch (e) {} }
         if ((builtInThisPass & 3) === 0) await new Promise((r) => setImmediate(r)); // نفس
       }
       if (builtInThisPass > 0) this.onReady(this.tag, this.items.length, this.target);
@@ -265,6 +267,25 @@ class BocPool {
     if (this.logj) this.logj.write({ type: 'seqno-force', tag: this.tag, from: prev, to: v, reason: reason || 'force', ts: Date.now() });
     this._pump();
     return true;
+  }
+
+  /**
+   * تا پر شدنِ حداقلی استخر صبر کن (حداکثر ms). برای لحظه‌ای که seqno را تازه
+   * تأیید کرده‌ایم و نمی‌خواهیم با استخرِ نیمه‌ساخته شلیک کنیم.
+   */
+  waitReady(minCount, ms = 250) {
+    const need = Math.max(1, Math.min(Number(minCount) || this.target, this.target));
+    if (this.items.length >= need) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let done = false;
+      const check = () => {
+        if (done) return;
+        if (this.items.length >= need) { done = true; clearTimeout(t); this._readyWaiters.delete(check); resolve(true); }
+      };
+      const t = setTimeout(() => { if (done) return; done = true; this._readyWaiters.delete(check); resolve(false); }, ms);
+      t.unref?.();
+      this._readyWaiters.add(check);
+    });
   }
 
   /** بازسازی کامل — بعد از پایان انفجار یا تغییر وضعیت اکانت */

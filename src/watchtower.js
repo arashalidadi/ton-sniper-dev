@@ -36,6 +36,7 @@ const { TgBot } = require('./lib/tgbot');
 const { CompetitorTracker } = require('./lib/competitor');
 const { Traffic } = require('./lib/traffic');
 const { KeyHealth } = require('./lib/keyhealth');
+const { Refresher } = require('./lib/refresher');
 const { AddrStates } = require('./lib/addrstates');
 const { Prime } = require('./lib/prime');
 const { proofFromState, proofFromChain } = require('./lib/proof');
@@ -45,6 +46,11 @@ const { execFile, spawn } = require('child_process');
 const NET = cfg.NETWORK;
 const MODE = cfg.MODE;
 const S = cfg.STABILITY;
+//  پیش‌فرض‌های تازه (configهای قدیمی چیزی از دست نمی‌دهند):
+//   REFRESH = «هر رویداد ⇒ یک درخواست، کل وضعیت آدرس»  (lib/refresher.js)
+S.REFRESH = Object.assign({ enabled: true, coalesceMs: 800, minGapMs: 120 }, S.REFRESH || {});
+S.LISTEN = S.LISTEN || {};
+S.LISTEN.echoGuardMs = S.LISTEN.echoGuardMs === undefined ? 3000 : S.LISTEN.echoGuardMs;
 const DUST = Math.round(S.REFIRE.dustTon * TON);
 
 (async () => {
@@ -247,6 +253,20 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     const pl = pools.get(key);
     if (pl && m.raw && !poolByRaw.has(m.raw)) poolByRaw.set(m.raw, pl);
   }
+  // ---------- ۲ب) Refresher: «رویداد ⇒ یک درخواست، کل وضعیت آدرس» ----------
+  //  وب‌سوکت فقط خبر می‌دهد؛ seqno/موجودی/status با HTTP خوانده و در همان حافظهٔ prime
+  //  نوشته می‌شود. این تنها مسیرِ تغییر seqno بعد از استارت است (نه +۱ از رویداد، نه +۱
+  //  از پاسخِ ok) — همان چیزی که در حالت sendMode=128 seqno را دوتا جلو می‌برد.
+  const refresher = new Refresher({
+    rpc, states, poolOf: (raw) => poolByRaw.get(raw) || null, logj, net: NET,
+    coalesceMs: (S.REFRESH && S.REFRESH.coalesceMs) || 800,
+    minGapMs: (S.REFRESH && S.REFRESH.minGapMs) || 120,
+    enabled: !(S.REFRESH && S.REFRESH.enabled === false),
+  });
+  if (S.REFRESH && S.REFRESH.enabled === false) console.log('  ⚠ REFRESH خاموش است — seqno فقط در استارت و هنگام خطا خوانده می‌شود');
+  const addrByRaw = new Map();          // raw -> {walletId, version} برای لاگ/شلیک تأخیری
+  for (const [, m] of addrMap) if (!addrByRaw.has(m.raw)) addrByRaw.set(m.raw, m);
+
   // ---------- ۳الف) پرایم استارت: یک‌بار همهٔ seqno/موجودی/وضعیت، با کلیدهای کم‌مصرف ----------
   //  چرا: قبلاً هر ۱۱۴ استخر در استارت هم‌زمان seqno می‌خواند (موج ۴۲۹) و موجودی هیچ‌جا
   //  خوانده نمی‌شد (پنل خالی). حالا یک درخواست به‌ازای هر آدرس، فقط همین یک‌بار؛
@@ -283,15 +303,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     });
   }
   //  آدرس‌هایی که همین لحظه با برداشت موفق نابود شده‌اند: تا ۱۵ ثانیه، هیچ seqno
-  //  بالاتری از استریم/زنجیره باور نمی‌شود. دلیل: رویدادهای در صف، seqno=۱ را نشان
-  //  می‌دهند در حالی که حساب نابود شده و seqno واقعی صفر است (باگ ۲۰۲۶-۱۲).
+  //  بالاتری باور نمی‌شود. (رویدادهای در صف seqno=۱ را نشان می‌دهند، ولی حساب نابود شده.)
   const destroyedAt = new Map();
   states.onSeqno((raw, n, meta) => {
     const pl = poolByRaw.get(raw);
     if (!pl) return;
     const d = destroyedAt.get(raw);
     if (d && Date.now() - d < 15000 && Number(n) !== 0) return;
-    pl.applySeqno(n, 'ws:' + (meta && meta.reason));
+    pl.applySeqno(n, 'mem:' + (meta && meta.reason));
   });
   states.onBalance(() => { /* پنل از status.json می‌خواند */ });
 
@@ -396,7 +415,9 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
         //  دیرهنگامِ زنجیره فقط می‌تواند عدد میان‌راه (۱) را برگرداند و همان باگ را باز کند.
         //  اگر واریز تازه‌ای برسد، مسیر deposit-on-empty / prime خودش دوباره می‌خواند.
       } else {
-        states.bumpSeqno(rec.raw, 'send-ok', item && item.hash ? String(item.hash) : null);
+        //  هیچ +۱ ای این‌جا نیست: پاسخ «ok» یعنی زنجیره پذیرفت، نه اینکه seqno چند است.
+        //  آدرس را کثیف می‌کنیم و Refresher با یک درخواست seqno/موجودی/status را می‌نویسد.
+        refresher.mark(rec.raw, 'send-ok', { urgent: true });
       }
       //  در هر دو حالت استخر با seqno تازه بازسازی می‌شود (بدون هیچ درخواست)
       if (!DESTROY) {
@@ -501,7 +522,30 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     const totalRl = (state.TA.rl || 0) + (state.TC.rl || 0);
     if (totalRl > 0) { metrics.bump('total429', totalRl); tg.send(`🟠 ${key}: ${totalRl} مورد ۴۲۹/۴۰۳ در این انفجار — کلید جریمه شد`); }
     // TG: شلیک همه‌شکست
-    if (totalOk === 0 && totalState > 10) tg.send(`🔴 ${key}: همهٔ شلیک‌ها «وضعیت‌ردشده» (${totalState} state) — seqno کهنه`);
+    if (totalOk > 0) { const r0 = rawByKey.get(key); if (r0) refresher.mark(r0, 'burst-ok', { urgent: true }); resync.delete(key); }
+    if (totalOk === 0 && totalState > 10) {
+      tg.send(`🔴 ${key}: همهٔ شلیک‌ها «وضعیت‌ردشده» (${totalState} state) — seqno هم‌خوانی مجدد`);
+      //  «همه state» یعنی حافظهٔ seqno با زنجیره نمی‌خواند. به‌جای انتظار برای settle،
+      //  همین حالا **یک** درخواست می‌زنیم، اگر پول روی آدرس مانده بود بیدرنگ با seqno
+      //  تازه شلیک می‌کنیم. (حداکثر ۲ بار برای هر شلیک — وگرنه حلقه می‌شود.)
+      const r0 = rawByKey.get(key);
+      if (r0) {
+        const n = resync.get(key) || 0;
+        if (n < 2) {
+          resync.set(key, n + 1);
+          refresher.confirm(r0, 1500).then(async (st) => {
+            if (!st) return;
+            if (st.balance === null || st.balance <= DUST) return;
+            //  استخر با seqno تازه در حال بازسازی است؛ کمی صبر تا با BOC آماده شلیک کنیم
+            const pl0 = pools.get(key);
+            if (pl0 && typeof pl0.waitReady === 'function') await pl0.waitReady(60, 300);
+            const ok = burster.burst(codecId(key), versionOf(key), { tDetect: Date.now(), source: 'seqno-resync' });
+            console.log(`[RESYNC] ${key} seqno از زنجیره = ${st.seqno} (موجودی ${(st.balance / TON).toFixed(4)} TON) — شلیک مجدد ${ok ? 'شروع شد' : 'انفجار فعال بود'}`);
+            logj.write({ type: 'seqno-resync', net: NET, key, seqno: st.seqno, balance: st.balance, fired: !!ok, tries: n + 1, ts: Date.now() });
+          }).catch(() => {});
+        }
+      }
+    }
     startSettle(key, (state.meta && state.meta.tDetect) || state.t0);
   };
 
@@ -513,8 +557,49 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   withdraw.setKeyPools({ tonapiKeys: taEntries });
   withdraw.start();
 
+  // ---------- ۵ج) شلیک تأخیری (واریز در حین انفجار) ----------
+  //  اگر واریز وقتی رسید که انفجار همان کلید باز است، در عوض «رهاکردن»، یک تایمر
+  //  کوتاه می‌گذاریم تا بعد از بازشدن پنجره با seqno تازه شلیک کند. سقف ۲ تلاش.
+  const delayedFire = new Map();   // key -> {timer, tries}
+  const resync = new Map();        // key -> تعداد هم‌خوانی مجدد (سقف ۲)
+  const codecId = (key) => String(key).split('|')[0];
+  const versionOf = (key) => String(key).split('|')[1];
+  function burstWaitMs(walletId, version) {
+    const key = `${walletId}|${version}`;
+    const guard = Number(S.LISTEN.echoGuardMs) || 3000;
+    const last = (burster.lastBurstAt && burster.lastBurstAt.get(key)) || 0;
+    const left = Math.max(0, guard - (Date.now() - last));
+    return Math.min(4000, Math.max(250, left + 100));
+  }
+  function scheduleDelayedFire(walletId, version, why, waitMs) {
+    const key = `${walletId}|${version}`;
+    if (delayedFire.has(key)) return;
+    const rec = { tries: 0 };
+    const arm = (ms) => {
+      rec.timer = setTimeout(async () => {
+        const rawL = rawByKey.get(key);
+        try { if (rawL && refresher.isDirty(rawL)) await refresher.settle(rawL, 500); } catch (e) {}
+        const ok = burster.burst(walletId, version, { tDetect: Date.now(), source: 'delayed:' + why });
+        rec.tries++;
+        if (ok) {
+          console.log(`[LATE] ${key} شلیک تأخیری اجرا شد (تلاش ${rec.tries})`);
+          logj.write({ type: 'late-fire', net: NET, walletId, version, why, tries: rec.tries, ts: Date.now() });
+          delayedFire.delete(key);
+        } else if (rec.tries < 2) {
+          arm(1200);
+        } else {
+          console.log(`[LATE] ${key} پس از ۲ تلاش باز هم انفجار فعال بود — رها شد`);
+          delayedFire.delete(key);
+        }
+      }, ms);
+      rec.timer.unref?.();
+    };
+    delayedFire.set(key, rec);
+    arm(waitMs);
+  }
+
   // ---------- ۶) گوش‌دادن ----------
-  function onDeposit({ walletId, version, source: src, detail }) {
+  async function onDeposit({ walletId, version, source: src, detail }) {
     const w = walletById.get(walletId);
     if (!w) return;
     if (!w.fire.includes(version)) {
@@ -523,18 +608,12 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
       return;
     }
     const t0 = Date.now();
-    //  واریز یعنی حساب تازه ساخته/فعال شده است. اگر حافظه هنوز «ناموجود/0» می‌گوید
-    //  درست است؛ ولی اگر seqno ای از دور قبل مانده بود، این‌جا با یک قاعدهٔ ساده اصلاح
-    //  می‌شود: واریز روی حسابی که موجودی‌اش صفر بود ⇒ حساب deploy شده با seqno=0.
-    //  (بدون هیچ درخواست: از حافظهٔ خودمان استفاده می‌کنیم.)
+    const rawD = rawByKey.get(`${walletId}|${version}`);
+    //  اگر برای این آدرس تغییری «کثیف» است (رویدادی دیدیم و تأییدش نرسیده)، همین حالا
+    //  یک‌بار منتظرش می‌مانیم تا seqno حقیقتِ زنجیره باشد — ولی هیچ درخواستِ اضافه‌ای
+    //  وقتی همه‌چیز تازه است زده نمی‌شود.
     try {
-      const rawD = rawByKey.get(`${walletId}|${version}`);
-      const stD = rawD ? states.get(rawD) : null;
-      if (stD && (stD.balance === null || stD.balance <= 1000) && (stD.seqno === null || stD.seqno !== 0)) {
-        states.setSeqno(rawD, 0, 'deposit-on-empty', { force: true });
-        const pl = pools.get(`${walletId}|${version}`);
-        if (pl) pl.rebuild('deposit-on-empty');
-      }
+      if (rawD && refresher.isDirty(rawD)) await refresher.settle(rawD, 500);
     } catch (e) { /* مسیر داغ */ }
     const link = explorerFor(walletId, version);
     const vTon = detail && detail.value ? ` — ${(Number(detail.value) / 1e9).toFixed(4)} TON` : '';
@@ -554,7 +633,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     }
     // متریک مسیر داغ: فاصلهٔ «لحظهٔ تصمیم» تا «شروع شلیک» — باید <۲ms بماند (بدون انتظار شبکه)
     metrics.fireLatency(Date.now() - t0);
-    if (!fired) console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — پولِ مانده در بررسی بعد از انفجار دیده می‌شود`);
+    if (!fired) {
+      //  واریز درست وقتی رسید که انفجار قبلی هنوز باز (یا در پنجرهٔ echo) بود. قبلاً
+      //  همین‌جا رها می‌شد و اگر انفجار قبلی برده بود، پول تا «settle» بعدی می‌ماند و
+      //  دیگر شلیکی نمی‌شد (باگ ۲۰۲۶-۱۲: واریز سوم بدون هیچ شلیک).
+      const wait = burstWaitMs(walletId, version);
+      console.log(`[HIT] انفجار ${walletId}/${version} از قبل فعال است — شلیک تأخیری تا ${wait}ms دیگر`);
+      scheduleDelayedFire(walletId, version, 'hit-while-active', wait);
+    }
     withdraw.onInflow(walletId, version); // برداشت دستی توکن/NFT — هزینهٔ صفر اگر مأموریتی مسلح نباشد
   }
 
@@ -621,6 +707,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     echoGuardMs: S.LISTEN.echoGuardMs,
     dedupMs: S.LISTEN.dedupMs,
     tcMaxAddrs: S.LISTEN.tcMaxAddrs,
+    //  «هر رویداد روی آدرس = یک درخواست تأیید وضعیت» (به‌جای استنتاج seqno از رویداد)
+    onAddrEvent: (raw, why) => refresher.mark(raw, why),
     isFired: (boc) => burster.isFired(boc),
   });
   listeners.start();

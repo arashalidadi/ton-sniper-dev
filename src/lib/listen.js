@@ -405,10 +405,9 @@ class Listeners {
     };
     // (الف) seqno/balance مستقیم روی آبجکت
     const self = rawOf(obj.address || obj.account || obj.src);
-    if (self) {
-      if (obj.seqno !== undefined && obj.seqno !== null) this.states.setSeqno(self, Number(obj.seqno), 'ws-direct');
-      if (obj.balance !== undefined && obj.balance !== null) this.states.setBalance(self, Number(obj.balance), 'ws-direct');
-    }
+    //  دادهٔ داخل رویداد فقط «خبر» است، نه حقیقت: seqno از آن استنتاج/نوشته نمی‌شود.
+    //  هر رویداد آدرس را کثیف می‌کند و Refresher با یک درخواست کل وضعیت را می‌نویسد.
+    if (self && typeof this.onAddrEvent === 'function') this.onAddrEvent(self, 'ws-event');
     // (ب) تراکنشِ خروجی از یکی از آدرس‌های ما ⇒ seqno+1 + ثبت «کجا رفت»
     //  هش تراکنش ممکن است در پیام pending نباشد؛ در آن حالت lt را به‌عنوان شناسه
     //  می‌گیریم تا همان تراکنش دوباره seqno را جلو نبرد (باگ: با hash=null هر پیام
@@ -416,7 +415,9 @@ class Listeners {
     const outs = obj.out_msgs || obj.outMessages;
     if (self && Array.isArray(outs) && outs.length) {
       const hash = obj.hash || obj.transaction_id || obj.tx_hash || obj.lt || (obj.transaction_id && obj.transaction_id.lt) || null;
-      this.states.bumpSeqno(self, 'ws-out', hash ? String(hash) : null);
+      //  قبلاً این‌جا seqno+۱ می‌شد و fire.js هم بعد از «ok» یک +۱ دیگر می‌زد ⇒
+      //  برای یک تراکنش دو تا جلو می‌رفت (باگ sendMode=128). حالا فقط خبر می‌دهیم.
+      if (typeof this.onAddrEvent === 'function') this.onAddrEvent(self, 'ws-out');
       this.states.noteTx(self, { out: outs.length });
       try {
         for (const om of outs) {

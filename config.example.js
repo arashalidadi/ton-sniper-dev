@@ -138,6 +138,11 @@ const BURST = {
 const STABILITY = {
   REFIRE: { max: 3, dustTon: 0.005, delayMs: 300 },
   LISTEN: { pollFallbackMs: 3000, echoGuardMs: 4000, dedupMs: 800, tcMaxAddrs: 100 },
+  //  REFRESH: «وب‌سوکت فقط خبر می‌دهد» — هر رویداد روی یک آدرس، یک درخواست
+  //  getWalletInformation می‌فرستد و seqno + موجودی + status را با هم می‌نویسد.
+  //    coalesceMs: پنجرهٔ تجمیع (چند رویداد پشت‌سرهم = یک درخواست)
+  //    minGapMs  : فاصلهٔ حداقل بین دو درخواست refresh (محافظت از rate limit)
+  REFRESH: { enabled: true, coalesceMs: 800, minGapMs: 120 },
   OUTCOME: { maxMs: 20000, everyMs: 400 },
   KEY_COOLDOWN_MS: 1100,
   //  POOL.activeMs      → هر چند ثانیه استخر BOC اکانتِ فعال کامل بازسازی شود

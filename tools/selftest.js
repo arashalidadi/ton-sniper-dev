@@ -749,6 +749,51 @@ const ok = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if 
       ok(got.length === 2, 'گزارش تراکنش: همان تراکنش دوبار گزارش نمی‌شود (dedupe)');
     }
 
+    //  ── Refresher: «وب‌سوکت خبر می‌دهد، HTTP حقیقت را می‌نویسد» ──
+    //  باگ ۲۰۲۶-۱۲: رویداد خروجی seqno را +۱ می‌کرد و پاسخ «ok» هم +۱ دیگر
+    //  ⇒ برای یک تراکنش seqno=۲ در حافظه و ۱ در زنجیره ⇒ همهٔ شلیک‌ها «state».
+    {
+      const { Refresher } = require('../src/lib/refresher');
+      const calls = [];
+      const rpc = { stateOf: async () => { calls.push(Date.now()); return { ok: true, seqno: 1, balance: 5000000, status: 'active' }; } };
+      const written = [];
+      const states = {
+        get: () => ({}),
+        prime: (raw, v) => { written.push({ raw, ...v }); },
+      };
+      const forced = [];
+      const pool = { seqnoKnown: false, seqnoCache: 0, forceSeqno: (n, why) => { pool.seqnoKnown = true; pool.seqnoCache = n; forced.push(why); } };
+      const r = new Refresher({ rpc, states, poolOf: () => pool, net: 'testnet', coalesceMs: 60, minGapMs: 0 });
+
+      //  پنج رویداد پشت سر هم (مثل واریز + خروجی + تغییر وضعیت یک تراکنش)
+      r.mark('0:' + 'f'.repeat(64), 'ws-out');
+      r.mark('0:' + 'f'.repeat(64), 'ws-event');
+      r.mark('0:' + 'f'.repeat(64), 'ws-out');
+      await new Promise((res) => setTimeout(res, 300));
+      ok(calls.length === 1, `Refresher: چند رویداد پشت‌سرهم = ${calls.length} درخواست (باید ۱ باشد)`);
+      ok(written.length === 1 && Number(written[0].seqno) === 1,
+        'Refresher: seqno از HTTP نوشته می‌شود (نه +۱ روی حافظه)');
+      ok(pool.seqnoCache === 1 && forced.length === 1,
+        'Refresher: استخر فقط یک‌بار و با seqno واقعی بازسازی می‌شود');
+
+      //  رویداد تکراری با همان مقدار ⇒ هیچ بازسازی بی‌دلیلی
+      r.mark('0:' + 'f'.repeat(64), 'ws-event');
+      await new Promise((res) => setTimeout(res, 300));
+      ok(forced.length === 1, 'Refresher: اگر seqno عوض نشده باشد، استخر بازسازی نمی‌شود (هزینهٔ صفر)');
+
+      //  settle: تا پایان کار معلق صبر می‌کند و بعد آزاد می‌شود
+      let slowDone = false;
+      r.rpc = { stateOf: async () => { await new Promise((res) => setTimeout(res, 80)); slowDone = true; return { ok: true, seqno: 2, balance: 1, status: 'active' }; } };
+      //  نگه‌دارندهٔ حلقهٔ رویداد (تایمرهای داخلی refless هستند تا برنامه را بیدار نگه ندارند)
+      const hold = setInterval(() => {}, 50);
+      r.mark('0:' + 'f'.repeat(64), 'confirm-test', { urgent: true });
+      const t0 = Date.now();
+      const settled = await r.settle('0:' + 'f'.repeat(64), 800);
+      clearInterval(hold);
+      ok(settled === true && slowDone && Date.now() - t0 < 700, 'Refresher: settle قبل از شلیک منتظر تأیید می‌ماند');
+      r.stop();
+    }
+
     //  ── حالت نابودگر (sendMode&32): بعد از برداشت موفق seqno صفر است، نه یک ──
     //  باگ واقعی ۲۰۲۶-۱۲: بعد از برداشتِ موفق، seqno را +۱ می‌کردیم؛ استخر بعدی با
     //  seqno=1 و **بدون stateInit** پر می‌شد ⇒ provider «Failed to unpack account

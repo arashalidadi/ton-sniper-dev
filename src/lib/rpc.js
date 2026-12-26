@@ -173,6 +173,27 @@ class RpcPool {
    *   • stack خالی      → seqno=0
    * خطای شبکه/سرویس => throw — صفرِ جعلی از خطا هرگز برنمی‌گردد (BOC اشتباه ساخته نشود).
    */
+  /**
+   * «کل وضعیت آدرس با یک درخواست» — همان چیزی که بعد از هر رویداد لازم است.
+   * getWalletInformation هم seqno می‌دهد هم موجودی هم account_state (یک رفت‌وبرگشت).
+   * اگر آدرس کیف‌پول شناخته‌شده نباشد (account_state=nonexist/uninit یا wallet=false)
+   * seqno معتبراً صفر است و درخواست دوم لازم نیست.
+   */
+  async stateOf(addr) {
+    try {
+      const res = await this._tc('getWalletInformation', { address: addr });
+      const hex = res && (res.balance || '0x0');
+      const balance = typeof hex === 'string' ? Number(BigInt(hex)) : Number(hex || 0);
+      const status = (res && res.account_state) || 'unknown';
+      let seqno = res && res.seqno !== undefined && res.seqno !== null ? Number(res.seqno) : null;
+      if (seqno === null && (status === 'uninit' || status === 'nonexist' || !res || res.wallet === false)) seqno = 0;
+      if (seqno === null) seqno = await this.seqno(addr);   // فقط اگر Toncenter شماره نداد
+      return { ok: true, seqno, balance, status, walletType: (res && res.wallet_type) || null, src: 'getWalletInformation' };
+    } catch (e) {
+      return { ok: false, err: String((e && e.message) || e) };
+    }
+  }
+
   async seqno(addr) {
     // قالب درست: params شیء است — آرایه پاسخ 422 «params must contain an object» می‌دهد
     const res = await this._tc('runGetMethod', { address: addr, method: 'seqno', stack: [] });
