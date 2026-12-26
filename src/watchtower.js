@@ -282,6 +282,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     coalesceMs: (S.REFRESH && S.REFRESH.coalesceMs) || 800,
     minGapMs: (S.REFRESH && S.REFRESH.minGapMs) || 120,
     enabled: !(S.REFRESH && S.REFRESH.enabled === false),
+    urgent: !(S.REFRESH && S.REFRESH.urgent === false),
   });
   if (S.REFRESH && S.REFRESH.enabled === false) console.log('  ⚠ REFRESH خاموش است — seqno فقط در استارت و هنگام خطا خوانده می‌شود');
   const addrByRaw = new Map();          // raw -> {walletId, version} برای لاگ/شلیک تأخیری
@@ -541,25 +542,48 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (totalState > 0) metrics.bump('stateTotal', totalState);
     const totalRl = (state.TA.rl || 0) + (state.TC.rl || 0);
     if (totalRl > 0) { metrics.bump('total429', totalRl); tg.send(`🟠 ${key}: ${totalRl} مورد ۴۲۹/۴۰۳ در این انفجار — کلید جریمه شد`); }
-    // TG: شلیک همه‌شکست
-    if (totalOk > 0) { const r0 = rawByKey.get(key); if (r0) refresher.mark(r0, 'burst-ok', { urgent: true }); resync.delete(key); }
-    if (totalOk === 0 && totalState > 10) {
-      tg.send(`🔴 ${key}: همهٔ شلیک‌ها «وضعیت‌ردشده» (${totalState} state) — seqno هم‌خوانی مجدد`);
-      //  «همه state» یعنی حافظهٔ seqno با زنجیره نمی‌خواند. به‌جای انتظار برای settle،
-      //  همین حالا **یک** درخواست می‌زنیم، اگر پول روی آدرس مانده بود بیدرنگ با seqno
-      //  تازه شلیک می‌کنیم. (حداکثر ۲ بار برای هر شلیک — وگرنه حلقه می‌شود.)
+    //  شلیک موفق ⇒ حافظه را با زنجیره هم‌خوان کن و «انتظار شلیک جبرانی» را پاک کن
+    if (totalOk > 0) {
       const r0 = rawByKey.get(key);
+      if (r0) refresher.mark(r0, 'burst-ok', { urgent: true });
+      resync.delete(key);
+      resyncExpect.delete(key);
+    }
+    if (totalOk === 0 && totalState > 10) {
+      //  ⚠ این حالت همیشه «خرابی» نیست: در مدل نابودگر/۱۲۸، اولین پیامی که زنجیره
+      //  می‌پذیرد حساب را خالی می‌کند و بقیهٔ همان انفجار «state» می‌خورند. اگر پاسخِ
+      //  همان برنده دیر برسد یا در شمارش نیامده باشد، totalOk=0 می‌شود در حالی که
+      //  برداشت انجام شده است. پس:
+      //    • اگر این خودِ شلیکِ جبرانی بود ⇒ واقعاً هیچ‌چیز برداشته نشد = قرمز (اطلاع بده)
+      //    • وگرنه ⇒ فقط لاگ/رویداد محلی + یک هم‌خوانی و شلیک جبرانی (بدون آلارم ترسناک)
+      const wasResync = resyncExpect.has(key);
+      resyncExpect.delete(key);
+      const ecTxt = ecSummary(state);
+      const r0 = rawByKey.get(key);
+      if (wasResync) {
+        tg.send(`🔴 ${key}: برداشت انجام نشد — ${totalState} شلیک «state»${ecTxt ? ` (${ecTxt})` : ''}. پول روی آدرس مانده؛ seqno/keys را چک کن`);
+      } else {
+        console.log(`[SEQ] ${key} همهٔ ${totalState} شلیک «state»${ecTxt ? ` (${ecTxt})` : ''} — هم‌خوانی با زنجیره`);
+      }
+      logj.write({ type: 'all-state', net: NET, key, state: totalState, wasResync, exit: ecTxt || null, ts: Date.now() });
+      //  «همه state» یعنی حافظهٔ seqno با زنجیره نمی‌خواند (یا حساب همین لحظه خالی شد).
+      //  یک درخواست، و اگر پول روی آدرس مانده بود بیدرنگ با seqno تازه شلیک می‌کنیم.
       if (r0) {
         const n = resync.get(key) || 0;
         if (n < 2) {
           resync.set(key, n + 1);
           refresher.confirm(r0, 1500).then(async (st) => {
             if (!st) return;
-            if (st.balance === null || st.balance <= DUST) return;
+            //  پولی نمانده ⇒ همان شلیک قبلی برنده بوده؛ پیام «برداشت شد» از مسیر settle می‌آید
+            if (st.balance === null || st.balance <= DUST) {
+              console.log(`[SEQ] ${key} موجودی صفر شد — برداشت همان شلیک اول بود (آلارم لازم نیست)`);
+              return;
+            }
             //  استخر با seqno تازه در حال بازسازی است؛ کمی صبر تا با BOC آماده شلیک کنیم
             const pl0 = pools.get(key);
             if (pl0 && typeof pl0.waitReady === 'function') await pl0.waitReady(60, 300);
             const ok = burster.burst(codecId(key), versionOf(key), { tDetect: Date.now(), source: 'seqno-resync' });
+            if (ok) resyncExpect.set(key, Date.now());
             console.log(`[RESYNC] ${key} seqno از زنجیره = ${st.seqno} (موجودی ${(st.balance / TON).toFixed(4)} TON) — شلیک مجدد ${ok ? 'شروع شد' : 'انفجار فعال بود'}`);
             logj.write({ type: 'seqno-resync', net: NET, key, seqno: st.seqno, balance: st.balance, fired: !!ok, tries: n + 1, ts: Date.now() });
           }).catch(() => {});
@@ -582,6 +606,17 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   //  کوتاه می‌گذاریم تا بعد از بازشدن پنجره با seqno تازه شلیک کند. سقف ۲ تلاش.
   const delayedFire = new Map();   // key -> {timer, tries}
   const resync = new Map();        // key -> تعداد هم‌خوانی مجدد (سقف ۲)
+  const resyncExpect = new Map();  // key -> زمان شلیک جبرانی (برای تشخیص «برداشت واقعاً نشد»)
+  //  خلاصهٔ exitcode برای پیام‌ها: 33=seqno کهنه، 34=subwallet، 35=امضا/انقضا، -13=موجودی
+  const ecSummary = (state) => {
+    const all = {};
+    for (const side of ['TA', 'TC']) {
+      const m = (state[side] && state[side].ec) || null;
+      if (!m) continue;
+      for (const [k, v] of m) all[k] = (all[k] || 0) + v;
+    }
+    return Object.entries(all).sort((a, b) => b[1] - a[1]).map(([k, v]) => `exit ${k}×${v}`).join(' ');
+  };
   const codecId = (key) => String(key).split('|')[0];
   const versionOf = (key) => String(key).split('|')[1];
   function burstWaitMs(walletId, version) {
@@ -640,6 +675,14 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     //  وقتی همه‌چیز تازه است زده نمی‌شود.
     try {
       if (rawD && refresher.isDirty(rawD)) await refresher.settle(rawD, 500);
+      //  حافظهٔ seqno با استخری که در دست داریم یکی نیست؟ (مثلاً همین لحظه پس از یک
+      //  برداشت عوض شده و بازسازی استخر در جریان است) ⇒ تا آماده‌شدن BOCهای تازه صبر
+      //  می‌کنیم؛ یک انتظار کوتاه، بهتر از یک انفجارِ کاملاً تلف‌شده.
+      const pl0 = pools.get(`${walletId}|${version}`);
+      const st0 = rawD ? states.get(rawD) : null;
+      if (pl0 && st0 && st0.seqno !== null && st0.seqno !== undefined && typeof pl0.waitReady === 'function') {
+        if (!pl0.seqnoKnown || Number(pl0.seqnoCache) !== Number(st0.seqno)) await pl0.waitReady(60, 300);
+      }
     } catch (e) { /* مسیر داغ */ }
     const link = explorerFor(walletId, version);
     const vTon = detail && detail.value ? ` — ${(Number(detail.value) / 1e9).toFixed(4)} TON` : '';

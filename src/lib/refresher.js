@@ -21,8 +21,9 @@
  */
 
 class Refresher {
-  constructor({ rpc, states, poolOf, logj, net, coalesceMs = 800, minGapMs = 120, retries = 3, timeoutMs = 4000, enabled = true }) {
+  constructor({ rpc, states, poolOf, logj, net, coalesceMs = 800, minGapMs = 120, retries = 3, timeoutMs = 4000, enabled = true, urgent = true }) {
     this.enabled = enabled !== false;
+    this.urgentEnabled = urgent !== false;   // مسیر فوری (بعد از ok) — فقط برای تست خاموش می‌شود
     this.rpc = rpc;
     this.states = states;
     this.poolOf = poolOf || (() => null);
@@ -55,7 +56,7 @@ class Refresher {
     }
     job = { dirty: true, running: false, waiters: [], attempts: 0, lastAt: 0, why: why || 'event' };
     this.jobs.set(raw, job);
-    const delay = opts && opts.urgent ? 0 : this.coalesceMs;
+    const delay = (opts && opts.urgent && this.urgentEnabled) ? 0 : this.coalesceMs;
     const t = setTimeout(() => this._run(raw, job), delay);
     t.unref?.();
     return true;

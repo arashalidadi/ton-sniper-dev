@@ -27,6 +27,7 @@ const MODE = Number(arg('mode', process.env.SIM_MODE || 162));
 const PORT = Number(arg('port', process.env.SIM_PORT || 19100));
 const DEPOSITS = Number(arg('deposits', 3));
 const DESTS = Number(arg('dests', 1));   // >1 ⇒ حالت DEST.mode='pool' با همان تعداد آدرس
+const REFRESH_DELAY = Number(arg('refresh-delay', 800));   // برای شبیه‌سازی «حافظهٔ کهنه»
 const BASE = `http://127.0.0.1:${PORT}`;
 const SEED_FILE = path.join(os.tmpdir(), 'ton-sniper-e2e-seed.json');
 
@@ -74,6 +75,7 @@ ${destBlock}
 const COMMENTS = ['برداشت', 'تست', 'snipe', 'withdraw', 'pay'];
 const BURST = { sendMode: ${MODE}, MS: 900, spreadMs: 120, frontloadFrac: 0.5, TA_RPS: 120, TC_RPS: 120 };
 const STABILITY = {
+  REFRESH: { enabled: true, coalesceMs: ${REFRESH_DELAY}, minGapMs: 0, urgent: ${REFRESH_DELAY <= 2000} },
   POOL: { margin: 20, activeMs: 480000, seqnoRecheckMs: 0, nativeSign: true, maxPerPool: 600 },
   KEY_COOLDOWN_MS: 1000,
   HEALTH: { statusFileSec: 2, heartbeatSec: 30, wsDeadWarnSec: 60 },
