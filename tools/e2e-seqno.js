@@ -26,6 +26,7 @@ const arg = (n, d) => {
 const MODE = Number(arg('mode', process.env.SIM_MODE || 162));
 const PORT = Number(arg('port', process.env.SIM_PORT || 19100));
 const DEPOSITS = Number(arg('deposits', 3));
+const DESTS = Number(arg('dests', 1));   // >1 ⇒ حالت DEST.mode='pool' با همان تعداد آدرس
 const BASE = `http://127.0.0.1:${PORT}`;
 const SEED_FILE = path.join(os.tmpdir(), 'ton-sniper-e2e-seed.json');
 
@@ -45,6 +46,13 @@ const K = (raw) => raw.split(':')[1].toLowerCase();
   const restore = () => { try { if (backup) fs.writeFileSync(CFG, backup); else fs.unlinkSync(CFG); } catch (e) {} };
   process.on('exit', restore);
 
+  //  آدرس‌های مقصد: در حالت pool چند آدرس چرخشی (همان مسیر پروداکشن)
+  const dests = [];
+  for (let i = 0; i < Math.max(1, DESTS); i++) dests.push('0:' + (i + 1).toString(16).padStart(2, '0').repeat(32));
+  const destBlock = DESTS > 1
+    ? `const DEST = { mode: 'pool', single: ${JSON.stringify(dests[0])}, pool: ${JSON.stringify(dests)} };`
+    : `const DEST = { mode: 'single', single: ${JSON.stringify(dests[0])}, pool: [] };`;
+
   const cfgSrc = `
 const MODE = 'dev';
 const NETWORK = 'testnet';
@@ -62,7 +70,7 @@ const TONAPI_KEYS = K('T1', 'kt1');
 const TONCENTER_WS_KEYS = K('C01', 'kc1');
 const TONAPI_WS_KEYS = K('T1', 'kt1');
 const TREASURY = { id: 'TREASURY', mnemonic: ${JSON.stringify(seed.join(' '))}, raw: '0:' + 'ab'.repeat(32) };
-const DEST = { mode: 'single', single: '0:' + 'cd'.repeat(32), pool: [] };
+${destBlock}
 const COMMENTS = ['برداشت', 'تست', 'snipe', 'withdraw', 'pay'];
 const BURST = { sendMode: ${MODE}, MS: 900, spreadMs: 120, frontloadFrac: 0.5, TA_RPS: 120, TC_RPS: 120 };
 const STABILITY = {
@@ -113,6 +121,7 @@ module.exports = {
   await sleep(3500);
 
   const results = [];
+  let lastDest = 0;
   for (const [label, raw] of plan) {
     const before = (await get('/__state'))[K(raw)] || { outs: 0, seqno: 0 };
     const t0 = Date.now();
@@ -124,9 +133,12 @@ module.exports = {
       if (st && st.outs > before.outs) break;
     }
     const won = !!(st && st.outs > before.outs);
-    const tres = (await get('/__state'))['cd'.repeat(32)] || { balance: 0 };
-    results.push({ label, won, ms: Date.now() - t0, chain: st, treasury: tres.balance });
-    console.log(`\n=== ${label}: ${won ? '✅ برد' : '❌ باخت'} در ${Date.now() - t0}ms — زنجیره ${JSON.stringify(st)} | خزانه ${tres.balance}`);
+    const all = await get('/__state');
+    const destTotal = dests.reduce((sum, d) => sum + ((all[d.split(':')[1].toLowerCase()] || { balance: 0 }).balance || 0), 0);
+    const got = destTotal - lastDest;
+    results.push({ label, won, ms: Date.now() - t0, chain: st, treasury: destTotal, credited: got });
+    console.log(`\n=== ${label}: ${won ? '✅ برد' : '❌ باخت'} در ${Date.now() - t0}ms — زنجیره ${JSON.stringify(st)} | مقصدها ${destTotal}${got > 0 ? ` (+${got})` : ''}`);
+    lastDest = destTotal;
   }
 
   const log = (await get('/__log'));
@@ -137,7 +149,9 @@ module.exports = {
 
   child.kill('SIGKILL');
   const won = results.filter((r) => r.won).length;
-  console.log(`\nنتیجه: ${won}/${plan.length} برد`);
+  const credited = results.filter((r) => r.credited > 0).length;
+  console.log(`\nمقصدها: ${DESTS} آدرس (حالت ${DESTS > 1 ? 'pool' : 'single'}) — ${credited}/${plan.length} برداشت به یکی از مقصدها رسید`);
+  console.log(`نتیجه: ${won}/${plan.length} برد`);
   const expect = plan.length;
   process.exit(won === expect ? 0 : 1);
 })().catch((e) => { console.error('[E2E-ERR]', e); process.exit(2); });

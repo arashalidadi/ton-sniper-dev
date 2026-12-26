@@ -140,7 +140,25 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   if (tcBudget.effectiveRps < cfg.BURST.TC_RPS) console.log(`  ⚠ جمع سقف کلیدهای Toncenter روی ${NET} از هدف کمتر است`);
 
   // ---------- ۱) مقصد برداشت ----------
-  const destList = (cfg.DEST.mode === 'pool' && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single];
+  //  مقصدها همیشه به RAW نرمال می‌شوند و تکراری‌ها حذف:
+  //   • بعضی نسخه‌ها (v5R1) فقط RAW قبول می‌کنند (Address.parseRaw) و آدرس friendly
+  //     (EQ…) باعث خطا در ساخت BOC می‌شد — یعنی با اضافه‌کردن آدرس مقصد به‌صورت
+  //     friendly، کل استخر آن نسخه خالی می‌ماند.
+  //   • آدرس تکراری، یکتایی ترکیب (مقصد×کامنت) را کم می‌کند.
+  const normDest = (a) => {
+    const t = String(a == null ? '' : a).trim();
+    if (!t) return null;
+    if (/^0:[0-9a-fA-F]{64}$/.test(t)) return '0:' + t.slice(2).toLowerCase();
+    try { return require('@ton/core').Address.parse(t).toRawString(); } catch (e) { return null; }
+  };
+  const rawDests = ((cfg.DEST.mode === 'pool' && Array.isArray(cfg.DEST.pool) && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single])
+    .map(normDest).filter(Boolean);
+  const destList = [...new Set(rawDests.length ? rawDests : [normDest(cfg.DEST.single)].filter(Boolean))];
+  if (destList.length !== rawDests.length) console.log(`  ⚠ ${rawDests.length - destList.length} مقصد تکراری/نامعتبر حذف شد`);
+  if (!destList.length) {
+    console.error('[FATAL] هیچ مقصد برداشت معتبری در config نیست (DEST.single / DEST.pool)');
+    process.exit(2);
+  }
   console.log(`  مقصد برداشت (${cfg.DEST.mode}): ${destList.length === 1 ? destList[0] : destList.length + ' آدرس چرخشی'}`);
 
   // ---------- ۲) آدرس‌ها و سازنده‌ها (هر ولت: listen و fire جدا) ----------
