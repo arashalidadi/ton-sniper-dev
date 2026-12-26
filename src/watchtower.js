@@ -153,13 +153,13 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   };
   const rawDests = ((cfg.DEST.mode === 'pool' && Array.isArray(cfg.DEST.pool) && cfg.DEST.pool.length) ? cfg.DEST.pool : [cfg.DEST.single])
     .map(normDest).filter(Boolean);
-  const destList = [...new Set(rawDests.length ? rawDests : [normDest(cfg.DEST.single)].filter(Boolean))];
+  const destList = [...new Set(rawDests)];
   if (destList.length !== rawDests.length) console.log(`  ⚠ ${rawDests.length - destList.length} مقصد تکراری/نامعتبر حذف شد`);
-  if (!destList.length) {
-    console.error('[FATAL] هیچ مقصد برداشت معتبری در config نیست (DEST.single / DEST.pool)');
-    process.exit(2);
-  }
-  console.log(`  مقصد برداشت (${cfg.DEST.mode}): ${destList.length === 1 ? destList[0] : destList.length + ' آدرس چرخشی'}`);
+  //  اگر config تازه/نمونه باشد (مقصد جای‌نگهدار)، برنامه باید بالا بیاید (پنل/health)
+  //  ولی **هیچ شلیکی** نکند — پول به مقصد نامعتبر نمی‌رود.
+  const NO_DEST = destList.length === 0;
+  if (NO_DEST) console.error('[DEST] هیچ مقصد برداشت معتبری در config نیست — شلیک غیرفعال است تا DEST اصلاح شود');
+  console.log(`  مقصد برداشت (${cfg.DEST.mode}): ${destList.length === 0 ? '— (نامعتبر)' : destList.length === 1 ? destList[0] : destList.length + ' آدرس چرخشی'}`);
 
   // ---------- ۲) آدرس‌ها و سازنده‌ها (هر ولت: listen و fire جدا) ----------
   const addrMap = new Map();   // hash -> {walletId, version, raw, friendly}
@@ -184,9 +184,11 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   const EXPLORER = NET === 'mainnet' ? 'https://tonviewer.com' : 'https://testnet.tonviewer.com';
   const rowById = new Map(walletRows.map((r) => [r.id, r]));
   //  خلاصهٔ مقصد برای اعلان‌ها: در حالت single خود آدرس خزانه، در pool تعداد مقصدها
+  const DEST_SHORT0 = destList.length === 0 ? 'مقصد نامعتبر — شلیک غیرفعال' : null;
   const DEST_SHORT = destList.length === 1
     ? `${EXPLORER}/${destList[0]}`.slice(0, 120)
     : `یکی از ${destList.length} مقصد چرخشی`;
+  const DEST_TXT = DEST_SHORT0 || DEST_SHORT;
   const explorerFor = (walletId, version) => {
     const r = rowById.get(walletId);
     const f = r && r.versions && r.versions[version];
@@ -200,7 +202,7 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
   //  کدام مسیر (استخر P / سایه S) برنده شده. با SNIPER_RUN_TAG قابل تعیین است.
   const RUN_TAG = (String(process.env.SNIPER_RUN_TAG || '').trim()
     || ('k' + Math.random().toString(36).slice(2, 6))).replace(/\s+/g, '').slice(0, 12);
-  const source = new CommentSource(cfg.COMMENTS, destList, poolTarget, RUN_TAG);
+  const source = new CommentSource(cfg.COMMENTS, destList.length ? destList : ['0:' + '0'.repeat(64)], poolTarget, RUN_TAG);
   console.log('  ' + source.describe());
   console.log(`  پیشوند کامنت این اجرا: ${RUN_TAG}  (استخر: ${RUN_TAG}P-…  |  سایه: ${RUN_TAG}S-…)`);
   console.log(`  استخر BOC: هدف ${poolTarget} به‌ازای هر (ولت×نسخهٔ شلیکی)`);
@@ -492,8 +494,8 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
           verified: true, proofSrc: evidence.src, dest: evidence.dest, value: evidence.value, txHash: evidence.hash || null });
         competitor.recordWin(rec.walletId, rec.version);
         const winLink = explorerFor(rec.walletId, rec.version);
-        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمبلغ: ${(Number(evidence.value) / 1e9).toFixed(6)} TON\nمقصد: ${DEST_SHORT}\n${winLink}`);
-        if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — ${lat}ms → ${DEST_SHORT} (${NET})`);
+        tg.send(`✅ ${key} برداشت شد — تشخیص→تسویه ${lat}ms\nمبلغ: ${(Number(evidence.value) / 1e9).toFixed(6)} TON\nمقصد: ${DEST_TXT}\n${winLink}`);
+        if (S.ALERTS.onWin) alerts.send(`✅ ${key} برداشت شد — ${lat}ms → ${DEST_TXT} (${NET})`);
         refireCount.delete(key);
         return;
       }
@@ -623,6 +625,12 @@ const DUST = Math.round(S.REFIRE.dustTon * TON);
     if (!w.fire.includes(version)) {
       console.log(`[HIT] ${walletId}/${version} واریز روی نسخهٔ بدون‌شلیک (قفل؟) — گوش می‌دهیم، شلیک نمی‌کنیم`);
       logj.write({ type: 'deposit-locked', net: NET, walletId, version, source: src, ts: Date.now(), detail });
+      return;
+    }
+    if (NO_DEST) {
+      console.log(`[HIT] ${walletId}/${version} واریز رسید ولی مقصد برداشت معتبر نیست — شلیک نشد`);
+      try { tg.send(`⚠️ واریز رسید ولی DEST در config نامعتبر است — هیچ شلیکی انجام نشد`); } catch (e) {}
+      logj.write({ type: 'deposit-no-dest', net: NET, walletId, version, ts: Date.now() });
       return;
     }
     const t0 = Date.now();
